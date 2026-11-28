@@ -1,0 +1,225 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+
+  /* Precision Graphite Surface Palette */
+  --surface-0: #0A0C10;
+  --surface-1: #0F1218;
+  --surface-2: #141821;
+  --surface-3: #1B212E;
+  --surface-input: #0D1016;
+  --surface-glass: rgba(18, 22, 31, 0.88);
+
+  /* Crisp Hairline Borders */
+  --border-color: rgba(255, 255, 255, 0.085);
+  --border-light: rgba(255, 255, 255, 0.045);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Text Hierarchy (WCAG AA contrast) */
+  --text-primary: #F2F4F8;
+  --text-secondary: #A3ACBE;
+  --text-muted: #768096;
+
+  /* Theme-mapped surface aliases */
+  --bg-primary: var(--surface-0);
+  --bg-sidebar: var(--surface-1);
+  --bg-card: var(--surface-2);
+  --bg-hover: var(--surface-3);
+  --bg-input: var(--surface-input);
+
+  /* Dynamic Accent Variables + color-mix tints */
+  --accent-primary: #7C5CFC;
+  --accent-secondary: color-mix(in srgb, var(--accent-primary) 72%, #FFFFFF);
+  --accent-hover: color-mix(in srgb, var(--accent-primary) 86%, #000000);
+  --accent-soft: color-mix(in srgb, var(--accent-primary) 13%, transparent);
+  --accent-soft-hover: color-mix(in srgb, var(--accent-primary) 21%, transparent);
+  --accent-border: color-mix(in srgb, var(--accent-primary) 36%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent-primary) 20%, transparent);
+
+  /* Radius, Shadow, Motion */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 0.875rem;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  --shadow-floating: 0 14px 36px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html.light {
+  color-scheme: light;
+
+  --surface-0: #F4F5F7;
+  --surface-1: #FFFFFF;
+  --surface-2: #FFFFFF;
+  --surface-3: #ECEFF4;
+  --surface-input: #F7F8FA;
+  --surface-glass: rgba(255, 255, 255, 0.9);
+
+  --border-color: rgba(15, 23, 42, 0.09);
+  --border-light: rgba(15, 23, 42, 0.05);
+  --border-strong: rgba(15, 23, 42, 0.17);
+
+  --text-primary: #111520;
+  --text-secondary: #475166;
+  --text-muted: #5F687B;
+
+  --accent-secondary: color-mix(in srgb, var(--accent-primary) 75%, #000000);
+  --accent-hover: color-mix(in srgb, var(--accent-primary) 86%, #000000);
+  --accent-soft: color-mix(in srgb, var(--accent-primary) 11%, transparent);
+  --accent-soft-hover: color-mix(in srgb, var(--accent-primary) 18%, transparent);
+  --accent-border: color-mix(in srgb, var(--accent-primary) 34%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-floating: 0 14px 30px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+html {
+  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--surface-0);
+  color: var(--text-primary);
+  overflow: hidden;
+  transition: background-color var(--motion-base) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
+}
+
+#root {
+  height: 100vh;
+  width: 100vw;
+}
+
+select,
+option {
+  background-color: var(--surface-input);
+  color: var(--text-primary);
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* Selection */
+::selection {
+  background-color: color-mix(in srgb, var(--accent-primary) 30%, transparent);
+  color: var(--text-primary);
+}
+
+/* Focus ring */
+*:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Frosted glass surface reserved strictly for floating menus, tooltips & dialogs */
+.glass-surface {
+  background-color: var(--surface-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-floating);
+}
+
+/* Smooth folder accordion (0fr -> 1fr) */
+.accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-base) var(--motion-ease);
+}
+
+.accordion-grid[data-expanded='true'] {
+  grid-template-rows: 1fr;
+}
+
+.accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Utility action visibility */
+.item-action-dock {
+  opacity: 1;
+}
+
+/* Animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn var(--motion-fast) var(--motion-ease) forwards;
+}
+
+.animate-slide-in {
+  animation: slideIn var(--motion-fast) var(--motion-ease) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Drag region for Electron */
+.drag-region,
+.drag {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
