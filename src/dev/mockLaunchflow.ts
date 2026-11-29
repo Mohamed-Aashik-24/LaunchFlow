@@ -239,6 +239,24 @@ export function installMockLaunchflow(): void {
       mockItems = mockItems.map((it) => (it.id === id ? { ...it, enabled } : it));
       return [...mockItems];
     },
+    reorderStartupItems: async (orderedIds) => {
+      logCall('reorderStartupItems', orderedIds);
+      const idMap = new Map(mockItems.map((i) => [i.id, i]));
+      const nextList: StartupItem[] = [];
+      for (const id of orderedIds) {
+        const item = idMap.get(id);
+        if (item) {
+          nextList.push(item);
+          idMap.delete(id);
+        }
+      }
+      for (const item of idMap.values()) {
+        nextList.push(item);
+      }
+      mockItems = nextList;
+      itemsListeners.forEach((cb) => cb());
+      return [...mockItems];
+    },
     launchItem: async (id) => {
       logCall('launchItem', id);
       return { success: true, duration: 85 };

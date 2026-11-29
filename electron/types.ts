@@ -129,4 +129,5 @@ export const IPC_CHANNELS = {
   OPEN_CONFIRM_WINDOW: 'open-confirm-window',
   CONFIRM_WINDOW_RESPONSE: 'confirm-window-response',
   RESIZE_SUBWINDOW: 'resize-subwindow',
+  REORDER_STARTUP_ITEMS: 'reorder-startup-items',
 } as const;

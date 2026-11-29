@@ -154,6 +154,14 @@ export function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle(IPC_CHANNELS.REORDER_STARTUP_ITEMS, async (_event, orderedIds: string[]) => {
+    try {
+      return configManager.reorderStartupItems(orderedIds);
+    } catch (err: any) {
+      return { error: err.message };
+    }
+  });
+
   // ── Launch operations ────────────────────────────────────────
 
   ipcMain.handle(IPC_CHANNELS.LAUNCH_ITEM, async (_event, id: string) => {

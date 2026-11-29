@@ -12,11 +12,18 @@ import {
   Clock,
   FolderOpen,
   Layers,
+  ArrowUp,
+  ArrowDown,
+  GripVertical,
+  Calendar,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { AppSettings, StartupGroup, StartupItem } from '../types';
 import Header from '../components/Header';
 
 type ItemFilter = 'all' | 'application' | 'folder';
+type SortField = 'default' | 'name' | 'updatedAt';
+type SortOrder = 'asc' | 'desc';
 
 interface ItemsProps {
   settings: AppSettings | null;
@@ -38,6 +45,14 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<ItemFilter>('all');
+
+  // Sorting state
+  const [sortField, setSortField] = useState<SortField>('default');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
+
+  // Drag and drop state
+  const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
+  const [dragOverItemId, setDragOverItemId] = useState<string | null>(null);
 
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -169,6 +184,7 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
   const compactMode = Boolean(settings?.compactMode);
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  // Filter items by type and search query
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       if (activeFilter !== 'all' && item.type !== activeFilter) return false;
@@ -179,6 +195,116 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
       );
     });
   }, [items, activeFilter, normalizedQuery]);
+
+  // Sort filtered items based on sortField and sortOrder
+  const sortedItems = useMemo(() => {
+    if (sortField === 'default') {
+      return filteredItems;
+    }
+
+    const list = [...filteredItems];
+    return list.sort((a, b) => {
+      if (sortField === 'name') {
+        const cmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+        return sortOrder === 'asc' ? cmp : -cmp;
+      }
+      if (sortField === 'updatedAt') {
+        const timeA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+        const timeB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+        return sortOrder === 'asc' ? timeA - timeB : timeB - timeA;
+      }
+      return 0;
+    });
+  }, [filteredItems, sortField, sortOrder]);
+
+  // Handle reordering up/down with arrow buttons
+  const handleMove = useCallback(
+    async (item: StartupItem, direction: 'up' | 'down') => {
+      const currentIndex = items.findIndex((i) => i.id === item.id);
+      if (currentIndex === -1) return;
+      const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+      if (targetIndex < 0 || targetIndex >= items.length) return;
+
+      const newItems = [...items];
+      const [moved] = newItems.splice(currentIndex, 1);
+      newItems.splice(targetIndex, 0, moved);
+
+      // Optimistic update
+      setItems(newItems);
+      // Automatically switch to default order so user sees their custom position
+      if (sortField !== 'default') {
+        setSortField('default');
+      }
+
+      try {
+        const res = await window.launchflow.reorderStartupItems(newItems.map((i) => i.id));
+        if (Array.isArray(res)) {
+          setItems(res);
+        } else {
+          const err = extractError(res);
+          if (err) showToast(err, 'error');
+        }
+      } catch (err) {
+        showToast('Failed to save item order', 'error');
+      }
+    },
+    [items, sortField, showToast]
+  );
+
+  // Drag and Drop handlers
+  const handleDragStart = (e: React.DragEvent, id: string) => {
+    e.dataTransfer.setData('text/plain', id);
+    e.dataTransfer.effectAllowed = 'move';
+    setDraggedItemId(id);
+  };
+
+  const handleDragOver = (e: React.DragEvent, id: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverItemId !== id) {
+      setDragOverItemId(id);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent, targetId: string) => {
+    e.preventDefault();
+    const sourceId = e.dataTransfer.getData('text/plain') || draggedItemId;
+    setDraggedItemId(null);
+    setDragOverItemId(null);
+
+    if (!sourceId || sourceId === targetId) return;
+
+    const sourceIndex = items.findIndex((i) => i.id === sourceId);
+    const targetIndex = items.findIndex((i) => i.id === targetId);
+    if (sourceIndex === -1 || targetIndex === -1) return;
+
+    const newItems = [...items];
+    const [moved] = newItems.splice(sourceIndex, 1);
+    newItems.splice(targetIndex, 0, moved);
+
+    setItems(newItems);
+    if (sortField !== 'default') {
+      setSortField('default');
+    }
+
+    try {
+      const res = await window.launchflow.reorderStartupItems(newItems.map((i) => i.id));
+      if (Array.isArray(res)) {
+        setItems(res);
+        showToast(`Moved “${moved.name}”`);
+      } else {
+        const err = extractError(res);
+        if (err) showToast(err, 'error');
+      }
+    } catch (err) {
+      showToast('Failed to save item order', 'error');
+    }
+  };
+
+  const handleDragEnd = () => {
+    setDraggedItemId(null);
+    setDragOverItemId(null);
+  };
 
   const filterTabs: { id: ItemFilter; label: string; count: number }[] = [
     { id: 'all', label: 'All Items', count: items.length },
@@ -261,58 +387,153 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
         </div>
       )}
 
-      {/* Filter Tabs + Search */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-surface-1 border border-border rounded-xl p-2.5">
-        <div
-          role="tablist"
-          aria-label="Filter items by type"
-          className="inline-flex items-center gap-1.5 overflow-x-auto"
-        >
-          {filterTabs.map((tab) => {
-            const active = activeFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveFilter(tab.id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 whitespace-nowrap ${
-                  active
-                    ? 'bg-accent-soft text-accent-primary'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface-3/60'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`font-mono text-xs tabular-nums ${
-                    active ? 'text-accent-primary' : 'text-text-muted'
+      {/* Filter Tabs + Search + Sorting Bar */}
+      <div className="flex flex-col gap-3 bg-surface-1 border border-border rounded-xl p-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          {/* Filter tabs */}
+          <div
+            role="tablist"
+            aria-label="Filter items by type"
+            className="inline-flex items-center gap-1.5 overflow-x-auto"
+          >
+            {filterTabs.map((tab) => {
+              const active = activeFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveFilter(tab.id)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 whitespace-nowrap ${
+                    active
+                      ? 'bg-accent-soft text-accent-primary'
+                      : 'text-text-secondary hover:text-text-primary hover:bg-surface-3/60'
                   }`}
                 >
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
+                  <span>{tab.label}</span>
+                  <span
+                    className={`font-mono text-xs tabular-nums ${
+                      active ? 'text-accent-primary' : 'text-text-muted'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search box */}
+          <div className="relative flex-1 sm:max-w-xs min-w-[180px]">
+            <Search
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none"
+              aria-hidden="true"
+            />
+            <label htmlFor="items-search" className="sr-only">
+              Search apps and folders
+            </label>
+            <input
+              id="items-search"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search apps or folders…"
+              className="w-full h-8 bg-surface-input border border-border rounded-lg pl-9 pr-3 text-[13px] text-text-primary placeholder:text-text-muted focus:border-accent-primary"
+            />
+          </div>
         </div>
 
-        <div className="relative flex-1 sm:max-w-sm min-w-[180px]">
-          <Search
-            size={14}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none"
-            aria-hidden="true"
-          />
-          <label htmlFor="items-search" className="sr-only">
-            Search apps and folders
-          </label>
-          <input
-            id="items-search"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search apps or folders…"
-            className="w-full h-8 bg-surface-input border border-border rounded-lg pl-9 pr-3 text-[13px] text-text-primary placeholder:text-text-muted focus:border-accent-primary"
-          />
+        {/* Sorting Bar */}
+        <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-border/60 flex-wrap">
+          <div className="flex items-center gap-2 text-xs text-text-muted">
+            <SlidersHorizontal size={13} className="text-text-muted" aria-hidden="true" />
+            <span className="font-medium text-text-secondary">Sort by:</span>
+            
+            {/* Default sort */}
+            <button
+              type="button"
+              onClick={() => setSortField('default')}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                sortField === 'default'
+                  ? 'bg-accent-primary text-white shadow-sm'
+                  : 'bg-surface-2 hover:bg-surface-3 text-text-secondary hover:text-text-primary border border-border'
+              }`}
+            >
+              Default (Custom)
+            </button>
+
+            {/* Name sort */}
+            <div className="inline-flex rounded-md border border-border overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  if (sortField !== 'name') {
+                    setSortField('name');
+                    setSortOrder('asc');
+                  } else {
+                    setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+                  }
+                }}
+                className={`flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-colors ${
+                  sortField === 'name'
+                    ? 'bg-accent-soft text-accent-primary font-semibold'
+                    : 'bg-surface-2 hover:bg-surface-3 text-text-secondary hover:text-text-primary'
+                }`}
+                title="Sort alphabetically by Name"
+              >
+                <span>Name</span>
+                {sortField === 'name' && (
+                  sortOrder === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
+                )}
+              </button>
+            </div>
+
+            {/* Last Edit Date sort */}
+            <div className="inline-flex rounded-md border border-border overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  if (sortField !== 'updatedAt') {
+                    setSortField('updatedAt');
+                    setSortOrder('desc'); // Most recent first by default
+                  } else {
+                    setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+                  }
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition-colors ${
+                  sortField === 'updatedAt'
+                    ? 'bg-accent-soft text-accent-primary font-semibold'
+                    : 'bg-surface-2 hover:bg-surface-3 text-text-secondary hover:text-text-primary'
+                }`}
+                title="Sort by Date of Last Edit"
+              >
+                <Calendar size={12} />
+                <span>Last Edit</span>
+                {sortField === 'updatedAt' && (
+                  sortOrder === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
+                )}
+              </button>
+            </div>
+
+            {sortField !== 'default' && (
+              <button
+                type="button"
+                onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-mono uppercase bg-surface-2 hover:bg-surface-3 border border-border text-text-primary transition-colors"
+                title="Toggle Ascending / Descending order"
+              >
+                <span>{sortOrder === 'asc' ? 'Ascending (A-Z / Oldest)' : 'Descending (Z-A / Newest)'}</span>
+                {sortOrder === 'asc' ? <ArrowUp size={11} /> : <ArrowDown size={11} />}
+              </button>
+            )}
+          </div>
+
+          <div className="text-[11px] text-text-muted hidden md:flex items-center gap-1.5">
+            <GripVertical size={12} className="text-text-muted" />
+            <span>Drag items or use arrows to arrange position</span>
+          </div>
         </div>
       </div>
 
@@ -322,7 +543,7 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
           <RefreshCw size={22} className="animate-spin text-accent-primary mb-3" aria-hidden="true" />
           <p className="text-sm text-text-secondary">Loading applications and folders…</p>
         </div>
-      ) : filteredItems.length === 0 ? (
+      ) : sortedItems.length === 0 ? (
         <div className="flex flex-col items-center justify-center p-12 bg-surface-2 border border-border rounded-xl text-center">
           <div className="w-11 h-11 rounded-xl bg-accent-soft text-accent-primary flex items-center justify-center mb-3">
             <AppWindow size={22} aria-hidden="true" />
@@ -358,19 +579,73 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
         </div>
       ) : (
         <div className="bg-surface-2 border border-border rounded-xl shadow-card divide-y divide-border-light overflow-hidden">
-          {filteredItems.map((item) => {
+          {sortedItems.map((item, index) => {
             const isApp = item.type === 'application';
             const Icon = isApp ? AppWindow : FolderOpen;
             const itemGroups = groupsByItemId.get(item.id) ?? [];
+            const isFirst = index === 0;
+            const isLast = index === sortedItems.length - 1;
+            const isBeingDragged = draggedItemId === item.id;
+            const isDragTarget = dragOverItemId === item.id;
+
+            // Format last edit date
+            const editDate = item.updatedAt || item.createdAt;
+            const formattedDate = editDate
+              ? new Date(editDate).toLocaleDateString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric',
+                })
+              : 'Unknown';
 
             return (
               <div
                 key={item.id}
-                className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-4 gap-y-2 transition-colors duration-150 hover:bg-surface-3/60 ${
-                  compactMode ? 'px-4 py-2.5' : 'px-5 py-3.5'
+                draggable
+                onDragStart={(e) => handleDragStart(e, item.id)}
+                onDragOver={(e) => handleDragOver(e, item.id)}
+                onDrop={(e) => handleDrop(e, item.id)}
+                onDragEnd={handleDragEnd}
+                className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-4 gap-y-2 transition-all duration-150 hover:bg-surface-3/60 ${
+                  compactMode ? 'px-3 py-2.5' : 'px-4 py-3'
+                } ${isBeingDragged ? 'opacity-40 bg-surface-3/80' : ''} ${
+                  isDragTarget ? 'border-t-2 border-accent-primary bg-accent-soft/20' : ''
                 }`}
               >
-                <div className="flex items-center gap-3.5 min-w-[200px] flex-1 overflow-hidden">
+                <div className="flex items-center gap-2 sm:gap-3 min-w-[200px] flex-1 overflow-hidden">
+                  {/* Drag Handle & Up/Down Movement Arrows */}
+                  <div className="flex items-center gap-0.5 shrink-0 text-text-muted">
+                    <div
+                      className="p-1 rounded cursor-grab active:cursor-grabbing hover:bg-surface-3 hover:text-text-primary transition-colors"
+                      title="Drag to reposition item"
+                      aria-label="Drag handle"
+                    >
+                      <GripVertical size={16} />
+                    </div>
+                    <div className="flex flex-col">
+                      <button
+                        type="button"
+                        onClick={() => handleMove(item, 'up')}
+                        disabled={isFirst}
+                        aria-label="Move item up"
+                        title="Move item up"
+                        className="p-0.5 rounded hover:bg-surface-3 hover:text-accent-primary disabled:opacity-20 disabled:pointer-events-none transition-colors"
+                      >
+                        <ArrowUp size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMove(item, 'down')}
+                        disabled={isLast}
+                        aria-label="Move item down"
+                        title="Move item down"
+                        className="p-0.5 rounded hover:bg-surface-3 hover:text-accent-primary disabled:opacity-20 disabled:pointer-events-none transition-colors"
+                      >
+                        <ArrowDown size={11} />
+                      </button>
+                    </div>
+                  </div>
+
                   <div
                     className={`flex items-center justify-center rounded-xl shrink-0 ${
                       compactMode ? 'w-8 h-8' : 'w-9 h-9'
@@ -409,10 +684,16 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
                         {grp.name}
                       </span>
                     ))}
+                    <span
+                      className="text-[11px] text-text-muted/70 ml-auto hidden lg:inline-block"
+                      title={`Last edited: ${editDate || 'Unknown'}`}
+                    >
+                      Edited {formattedDate}
+                    </span>
                   </div>
                 </div>
 
-                {/* Config-only controls: Edit and Remove (no enable toggle or Run/Close) */}
+                {/* Config-only controls: Edit and Remove */}
                 <div className="flex items-center gap-2 shrink-0 ml-auto">
                   <button
                     type="button"

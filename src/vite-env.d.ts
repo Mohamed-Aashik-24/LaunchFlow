@@ -8,6 +8,7 @@ interface LaunchFlowAPI {
   updateStartupItem: (item: import('./types').StartupItem) => Promise<import('./types').StartupItem[] | { error: string }>;
   removeStartupItem: (id: string) => Promise<import('./types').StartupItem[] | { error: string }>;
   toggleStartupItem: (id: string, enabled: boolean) => Promise<import('./types').StartupItem[] | { error: string }>;
+  reorderStartupItems: (orderedIds: string[]) => Promise<import('./types').StartupItem[] | { error: string }>;
   launchItem: (id: string) => Promise<import('./types').LaunchResult>;
   launchAllEnabled: () => Promise<any>;
   validatePath: (path: string) => Promise<import('./types').ValidationResult>;

@@ -29,6 +29,9 @@ contextBridge.exposeInMainWorld('launchflow', {
   toggleStartupItem: (id: string, enabled: boolean): Promise<StartupItem[]> =>
     ipcRenderer.invoke(IPC_CHANNELS.TOGGLE_STARTUP_ITEM, id, enabled),
 
+  reorderStartupItems: (orderedIds: string[]): Promise<StartupItem[]> =>
+    ipcRenderer.invoke(IPC_CHANNELS.REORDER_STARTUP_ITEMS, orderedIds),
+
   // ── Launch operations ────────────────────────────────────────
   launchItem: (id: string): Promise<any> =>
     ipcRenderer.invoke(IPC_CHANNELS.LAUNCH_ITEM, id),

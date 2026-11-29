@@ -158,6 +158,28 @@ export function toggleStartupItem(id: string, enabled: boolean): StartupItem[] {
   return config.startupItems;
 }
 
+export function reorderStartupItems(orderedIds: string[]): StartupItem[] {
+  const config = loadConfig();
+  const idMap = new Map(config.startupItems.map((item) => [item.id, item]));
+  const reordered: StartupItem[] = [];
+
+  for (const id of orderedIds) {
+    const item = idMap.get(id);
+    if (item) {
+      reordered.push(item);
+      idMap.delete(id);
+    }
+  }
+  // Append any items that were not in orderedIds to preserve data
+  for (const remaining of idMap.values()) {
+    reordered.push(remaining);
+  }
+
+  config.startupItems = reordered;
+  saveConfig(config);
+  return config.startupItems;
+}
+
 // ── Settings ───────────────────────────────────────────────────
 
 export function getSettings(): AppSettings {
