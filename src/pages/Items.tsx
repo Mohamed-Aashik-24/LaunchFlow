@@ -241,6 +241,9 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
   // Sort filtered items based on sortField and sortOrder
   const sortedItems = useMemo(() => {
     if (sortField === 'default') {
+      if (sortOrder === 'desc') {
+        return [...filteredItems].reverse();
+      }
       return filteredItems;
     }
 
@@ -487,24 +490,20 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
               <ChevronDown size={12} className="text-text-muted" />
             </button>
 
-            {/* Asc/Desc Arrow toggle */}
+            {/* Asc/Desc Arrow toggle - strictly toggles sort direction */}
             <button
               type="button"
               onClick={() => {
-                if (sortField === 'default') {
-                  setSortField('name');
-                  setSortOrder('asc');
-                } else {
-                  setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-                }
+                setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
               }}
               className="inline-flex items-center justify-center w-8 h-8 rounded-r-lg bg-surface-2 hover:bg-surface-3 border-y border-r border-border text-text-secondary hover:text-accent-primary transition-colors"
               title={
-                sortField === 'default'
-                  ? 'Sort A to Z'
-                  : sortOrder === 'asc'
-                  ? 'Ascending (Click for Descending)'
-                  : 'Descending (Click for Ascending)'
+                sortOrder === 'asc'
+                  ? 'Ascending order (Click for Descending)'
+                  : 'Descending order (Click for Ascending)'
+              }
+              aria-label={
+                sortOrder === 'asc' ? 'Switch to Descending sort' : 'Switch to Ascending sort'
               }
             >
               {sortOrder === 'asc' ? <ArrowUp size={13} /> : <ArrowDown size={13} />}
