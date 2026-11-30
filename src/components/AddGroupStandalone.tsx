@@ -93,9 +93,7 @@ export default function AddGroupStandalone({ groupId }: AddGroupStandaloneProps)
   const filteredItems = useMemo(() => {
     if (!searchQuery.trim()) return items;
     const q = searchQuery.toLowerCase();
-    return items.filter(
-      (item) => item.name.toLowerCase().includes(q) || item.path.toLowerCase().includes(q)
-    );
+    return items.filter((item) => item.name.toLowerCase().includes(q));
   }, [items, searchQuery]);
 
   const handleSelectAll = () => {

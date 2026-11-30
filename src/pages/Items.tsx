@@ -226,15 +226,12 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
   const compactMode = Boolean(settings?.compactMode);
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  // Filter items by type and search query
+  // Filter items by type and search query (search strictly matches app/folder name only)
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       if (activeFilter !== 'all' && item.type !== activeFilter) return false;
       if (!normalizedQuery) return true;
-      return (
-        item.name.toLowerCase().includes(normalizedQuery) ||
-        item.path.toLowerCase().includes(normalizedQuery)
-      );
+      return item.name.toLowerCase().includes(normalizedQuery);
     });
   }, [items, activeFilter, normalizedQuery]);
 

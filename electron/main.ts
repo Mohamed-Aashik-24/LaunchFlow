@@ -32,6 +32,8 @@ export function openAddItemWindow(mode: 'application' | 'folder', itemId?: strin
     useContentSize: true,
     center: true, // Always centered on screen
     resizable: true,
+    minimizable: true,
+    maximizable: true,
     title: itemId
       ? isFolder
         ? 'LaunchFlow – Edit Folder'
@@ -42,7 +44,6 @@ export function openAddItemWindow(mode: 'application' | 'folder', itemId?: strin
     backgroundColor: '#0B0D12',
     icon: iconPath,
     autoHideMenuBar: true,
-    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -86,11 +87,12 @@ export function openGroupWindow(groupId?: string): void {
     useContentSize: true,
     center: true, // Always centered on screen
     resizable: true,
+    minimizable: true,
+    maximizable: true,
     title: groupId ? 'LaunchFlow – Edit Group' : 'LaunchFlow – Create Group',
     backgroundColor: '#0B0D12',
     icon: iconPath,
     autoHideMenuBar: true,
-    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

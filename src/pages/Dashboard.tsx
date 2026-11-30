@@ -482,10 +482,7 @@ export default function Dashboard({ settings, dataVersion }: DashboardProps) {
   const matchesSearch = useCallback(
     (item: StartupItem) => {
       if (!normalizedQuery) return true;
-      return (
-        item.name.toLowerCase().includes(normalizedQuery) ||
-        item.path.toLowerCase().includes(normalizedQuery)
-      );
+      return item.name.toLowerCase().includes(normalizedQuery);
     },
     [normalizedQuery]
   );

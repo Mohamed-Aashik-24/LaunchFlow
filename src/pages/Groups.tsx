@@ -275,10 +275,8 @@ export default function Groups({ settings, dataVersion }: GroupsProps) {
         const groupMatches =
           group.name.toLowerCase().includes(normalizedQuery) ||
           (group.description?.toLowerCase().includes(normalizedQuery) ?? false);
-        const matchingItems = allGroupItems.filter(
-          (item) =>
-            item.name.toLowerCase().includes(normalizedQuery) ||
-            item.path.toLowerCase().includes(normalizedQuery)
+        const matchingItems = allGroupItems.filter((item) =>
+          item.name.toLowerCase().includes(normalizedQuery)
         );
 
         if (!groupMatches && matchingItems.length === 0) {
