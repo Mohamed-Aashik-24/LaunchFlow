@@ -418,6 +418,16 @@ export function installMockLaunchflow(): void {
       logCall('killGroup', id);
       return { success: true, count: 2 };
     },
+    toggleGroupStartup: async (groupId, runAtStartup) => {
+      logCall('toggleGroupStartup', groupId, runAtStartup);
+      mockGroups = mockGroups.map((g) => (g.id === groupId ? { ...g, runAtStartup } : g));
+      groupsListeners.forEach((cb) => cb());
+      return [...mockGroups];
+    },
+    createGroupDesktopShortcut: async (groupId) => {
+      logCall('createGroupDesktopShortcut', groupId);
+      return { success: true, path: `C:\\Users\\Desktop\\LaunchFlow_Group.lnk` };
+    },
     openAddItemWindow: async (mode, itemId) => {
       logCall('openAddItemWindow', mode, itemId);
       return { success: true };

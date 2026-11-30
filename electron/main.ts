@@ -255,8 +255,10 @@ if (!gotTheLock) {
       }
     });
 
-    // Check startup flag
+    // Check startup or group launch flags
     const isStartupLaunch = process.argv.includes('--launch-startup');
+    const groupLaunchArgIndex = process.argv.indexOf('--launch-group');
+    const targetGroupId = groupLaunchArgIndex !== -1 && process.argv[groupLaunchArgIndex + 1] ? process.argv[groupLaunchArgIndex + 1] : null;
     const settings = configManager.getSettings();
 
     // If launched via Windows startup, handle startup launch
@@ -273,17 +275,49 @@ if (!gotTheLock) {
       });
     }
 
+    // If launched to trigger a specific group
+    if (targetGroupId) {
+      setImmediate(async () => {
+        const groups = configManager.getGroups();
+        const group = groups.find((g) => g.id === targetGroupId || g.name.toLowerCase() === targetGroupId.toLowerCase());
+        if (group) {
+          const items = configManager.getStartupItems();
+          const groupItems = items.filter((item) => {
+            if (!group.itemIds.includes(item.id)) return false;
+            if (group.itemStates && item.id in group.itemStates) {
+              return group.itemStates[item.id];
+            }
+            return item.enabled;
+          });
+          for (const item of groupItems) {
+            const delay = item.delay || 0;
+            if (delay > 0) {
+              await new Promise((resolve) => setTimeout(resolve, delay * 1000));
+            }
+            try {
+              const res = await processManager.launchItem(item);
+              historyManager.recordLaunch(item, res);
+            } catch (err) {
+              console.error(`Failed to launch item ${item.name} in group ${group.name}:`, err);
+            }
+          }
+        }
+      });
+    }
+
     createWindow();
 
-    // If launched at Windows startup and startMinimized is enabled, hide or minimize to tray
-    if (isStartupLaunch && settings.startMinimized && mainWindow) {
+    // If launched at Windows startup or as shortcut launcher and startMinimized is enabled, hide or minimize to tray
+    if ((isStartupLaunch || targetGroupId) && settings.startMinimized && mainWindow) {
       mainWindow.hide();
     }
 
     // Sync startup shortcuts asynchronously in the background so window opens instantly
     setImmediate(() => {
       const items = configManager.getStartupItems();
+      const groups = configManager.getGroups();
       startupManager.syncStartupShortcuts(items);
+      startupManager.syncGroupStartupShortcuts(groups);
 
       if (settings.startWithWindows) {
         startupManager.enableSelfStartup();

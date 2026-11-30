@@ -576,6 +576,43 @@ export function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle(
+    IPC_CHANNELS.TOGGLE_GROUP_STARTUP,
+    async (_event, groupId: string, runAtStartup: boolean) => {
+      try {
+        const groups = configManager.toggleGroupStartup(groupId, runAtStartup);
+        const group = groups.find((g) => g.id === groupId);
+        if (group) {
+          if (runAtStartup) {
+            startupManager.createGroupStartupShortcut(group);
+          } else {
+            startupManager.removeGroupStartupShortcut(group);
+          }
+        }
+        return groups;
+      } catch (err: any) {
+        return { error: err.message };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.CREATE_GROUP_DESKTOP_SHORTCUT,
+    async (_event, groupId: string) => {
+      try {
+        const groups = configManager.getGroups();
+        const group = groups.find((g) => g.id === groupId);
+        if (!group) {
+          return { error: `Group not found: ${groupId}` };
+        }
+        const createdPath = startupManager.createGroupDesktopShortcut(group);
+        return { success: true, path: createdPath };
+      } catch (err: any) {
+        return { error: err.message };
+      }
+    }
+  );
+
   // ── Kill process ────────────────────────────────────────────────
 
   ipcMain.handle(IPC_CHANNELS.KILL_ITEM, async (_event, id: string) => {

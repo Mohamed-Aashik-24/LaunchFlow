@@ -19,6 +19,7 @@ export default function AddGroupStandalone({ groupId }: AddGroupStandaloneProps)
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [color, setColor] = useState(GROUP_COLORS[0].value);
+  const [runAtStartup, setRunAtStartup] = useState(false);
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [items, setItems] = useState<StartupItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -63,6 +64,7 @@ export default function AddGroupStandalone({ groupId }: AddGroupStandaloneProps)
             setName(found.name);
             setDescription(found.description || '');
             setColor(found.color || GROUP_COLORS[0].value);
+            setRunAtStartup(Boolean(found.runAtStartup));
             setSelectedItemIds([...found.itemIds]);
           }
         }
@@ -121,6 +123,7 @@ export default function AddGroupStandalone({ groupId }: AddGroupStandaloneProps)
             name: name.trim(),
             description: description.trim() || undefined,
             color,
+            runAtStartup,
             itemIds: selectedItemIds,
             updatedAt: new Date().toISOString(),
           })
@@ -129,6 +132,7 @@ export default function AddGroupStandalone({ groupId }: AddGroupStandaloneProps)
             name: name.trim(),
             description: description.trim() || undefined,
             color,
+            runAtStartup,
             itemIds: selectedItemIds,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
@@ -235,6 +239,25 @@ export default function AddGroupStandalone({ groupId }: AddGroupStandaloneProps)
               className="w-full bg-surface-input border border-border rounded-xl px-3.5 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent-primary"
             />
           </div>
+        </div>
+
+        {/* Run on Windows Startup Option */}
+        <div className="flex items-center justify-between p-3 rounded-xl bg-surface-input border border-border">
+          <div>
+            <label htmlFor="group-startup-checkbox" className="block text-xs font-semibold text-text-primary cursor-pointer">
+              Run at Windows Startup
+            </label>
+            <p className="text-[11px] text-text-muted mt-0.5">
+              Automatically launch all active items in this group when computer starts up
+            </p>
+          </div>
+          <input
+            id="group-startup-checkbox"
+            type="checkbox"
+            checked={runAtStartup}
+            onChange={(e) => setRunAtStartup(e.target.checked)}
+            className="w-4 h-4 rounded border-border text-accent-primary focus:ring-accent-primary focus:ring-offset-surface-0 cursor-pointer"
+          />
         </div>
 
         {/* Color Palette */}

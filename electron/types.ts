@@ -7,6 +7,8 @@ export interface StartupGroup {
   itemIds: string[];
   itemStates?: Record<string, boolean>;
   color?: string;
+  runAtStartup?: boolean;
+  isQuick?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -119,6 +121,8 @@ export const IPC_CHANNELS = {
   TOGGLE_GROUP_ITEM: 'toggle-group-item',
   LAUNCH_GROUP: 'launch-group',
   KILL_GROUP: 'kill-group',
+  TOGGLE_GROUP_STARTUP: 'toggle-group-startup',
+  CREATE_GROUP_DESKTOP_SHORTCUT: 'create-group-desktop-shortcut',
 
   // Kill process
   KILL_ITEM: 'kill-item',

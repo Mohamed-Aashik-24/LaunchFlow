@@ -9,6 +9,8 @@ import {
   Trash2,
   Plus,
   RefreshCw,
+  Monitor,
+  Zap,
 } from 'lucide-react';
 import type { StartupGroup, StartupItem } from '../types';
 import StartupItemCard, { type BusyItemAction } from './StartupItemCard';
@@ -38,6 +40,8 @@ interface GroupFolderCardProps {
   onMinimizeItem?: (item: StartupItem) => void;
   onCloseItem?: (item: StartupItem) => void;
   onKillItem?: (item: StartupItem) => void;
+  onToggleStartup?: (group: StartupGroup) => void;
+  onCreateDesktopShortcut?: (group: StartupGroup) => void;
   quickAddSlot?: ReactNode;
   onQuickAddClick?: (group: StartupGroup) => void;
   emptyActionLabel?: string;
@@ -76,6 +80,8 @@ export default function GroupFolderCard({
   onMinimizeItem,
   onCloseItem,
   onKillItem,
+  onToggleStartup,
+  onCreateDesktopShortcut,
   quickAddSlot,
   onQuickAddClick,
   emptyActionLabel = 'Add items to this workspace',
@@ -193,6 +199,41 @@ export default function GroupFolderCard({
               <span className="hidden xl:inline">Assign</span>
             </button>
           ) : null}
+
+          {/* Startup and Desktop Quick Controls */}
+          {onToggleStartup && (
+            <button
+              type="button"
+              onClick={() => onToggleStartup(group)}
+              aria-label={group.runAtStartup ? `Disable startup for ${group.name}` : `Enable startup for ${group.name}`}
+              title={
+                group.runAtStartup
+                  ? `Runs on Windows Startup (Click to disable)`
+                  : `Launch on Windows Startup (Click to enable)`
+              }
+              className={`flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium border transition-colors duration-150 ${
+                group.runAtStartup
+                  ? 'bg-success/15 text-success border-success/30 hover:bg-success/25'
+                  : 'bg-surface-2 text-text-muted hover:text-text-primary border-border hover:bg-surface-3'
+              }`}
+            >
+              <Zap size={13} className={group.runAtStartup ? 'text-success fill-success/20' : ''} aria-hidden="true" />
+              <span className="hidden md:inline">{group.runAtStartup ? 'On Startup' : 'Startup'}</span>
+            </button>
+          )}
+
+          {onCreateDesktopShortcut && (
+            <button
+              type="button"
+              onClick={() => onCreateDesktopShortcut(group)}
+              aria-label={`Create desktop shortcut for ${group.name}`}
+              title={`Create Desktop Shortcut to quick-launch ${group.name}`}
+              className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium bg-surface-2 hover:bg-surface-3 text-text-secondary hover:text-text-primary border border-border transition-colors duration-150"
+            >
+              <Monitor size={13} aria-hidden="true" />
+              <span className="hidden lg:inline">Desktop</span>
+            </button>
+          )}
 
           {showExecutionActions && onLaunchGroup && (
             <button

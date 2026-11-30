@@ -131,6 +131,12 @@ contextBridge.exposeInMainWorld('launchflow', {
   killGroup: (id: string): Promise<{ success: boolean; count?: number; error?: string }> =>
     ipcRenderer.invoke(IPC_CHANNELS.KILL_GROUP, id),
 
+  toggleGroupStartup: (groupId: string, runAtStartup: boolean): Promise<StartupGroup[]> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TOGGLE_GROUP_STARTUP, groupId, runAtStartup),
+
+  createGroupDesktopShortcut: (groupId: string): Promise<{ success: boolean; path?: string; error?: string }> =>
+    ipcRenderer.invoke(IPC_CHANNELS.CREATE_GROUP_DESKTOP_SHORTCUT, groupId),
+
   openAddItemWindow: (mode: 'application' | 'folder', itemId?: string): Promise<{ success: boolean }> =>
     ipcRenderer.invoke(IPC_CHANNELS.OPEN_ADD_ITEM_WINDOW, mode, itemId),
 

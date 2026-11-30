@@ -342,3 +342,27 @@ export function toggleGroupItem(groupId: string, itemId: string, enabled: boolea
   saveConfig(config);
   return config.groups;
 }
+
+export function toggleGroupStartup(groupId: string, runAtStartup: boolean): StartupGroup[] {
+  const config = loadConfig();
+  const group = config.groups.find((g) => g.id === groupId);
+  if (!group) {
+    throw new Error(`Group not found: ${groupId}`);
+  }
+  group.runAtStartup = runAtStartup;
+  group.updatedAt = new Date().toISOString();
+  saveConfig(config);
+  return config.groups;
+}
+
+export function toggleGroupQuick(groupId: string, isQuick: boolean): StartupGroup[] {
+  const config = loadConfig();
+  const group = config.groups.find((g) => g.id === groupId);
+  if (!group) {
+    throw new Error(`Group not found: ${groupId}`);
+  }
+  group.isQuick = isQuick;
+  group.updatedAt = new Date().toISOString();
+  saveConfig(config);
+  return config.groups;
+}

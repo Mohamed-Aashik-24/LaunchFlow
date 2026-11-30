@@ -15,6 +15,8 @@ import {
   Search,
   AlertTriangle,
   ChevronsUpDown,
+  Monitor,
+  Zap,
 } from 'lucide-react';
 import type { AppSettings, StartupGroup, StartupItem } from '../types';
 import Header from '../components/Header';
@@ -471,6 +473,46 @@ export default function Dashboard({ settings, dataVersion }: DashboardProps) {
     [showToast]
   );
 
+  const handleToggleGroupStartup = useCallback(
+    async (group: StartupGroup) => {
+      const nextVal = !group.runAtStartup;
+      try {
+        const res = await window.launchflow.toggleGroupStartup(group.id, nextVal);
+        if (Array.isArray(res)) {
+          setGroups(res);
+          showToast(
+            nextVal
+              ? `“${group.name}” will now launch on Windows Startup`
+              : `Removed “${group.name}” from Windows Startup`
+          );
+        } else {
+          const err = extractError(res);
+          if (err) showToast(err, 'error');
+        }
+      } catch (err) {
+        showToast(`Failed to update startup setting: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
+      }
+    },
+    [showToast]
+  );
+
+  const handleCreateDesktopShortcut = useCallback(
+    async (group: StartupGroup) => {
+      try {
+        showToast(`Creating desktop shortcut for “${group.name}”…`);
+        const res = await window.launchflow.createGroupDesktopShortcut(group.id);
+        if (res && res.success) {
+          showToast(`Created Desktop shortcut for “${group.name}”!`);
+        } else {
+          showToast(res?.error || 'Failed to create shortcut on Desktop', 'error');
+        }
+      } catch (err) {
+        showToast(`Shortcut creation failed: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
+      }
+    },
+    [showToast]
+  );
+
   const itemById = useMemo(() => {
     const map = new Map<string, StartupItem>();
     for (const item of items) {
@@ -804,6 +846,104 @@ export default function Dashboard({ settings, dataVersion }: DashboardProps) {
         </div>
       </div>
 
+      {/* Quick Launch & Desktop Workspace Section */}
+      {groups.length > 0 && (
+        <section
+          aria-label="Quick launch workspace bar"
+          className="bg-surface-1 border border-border rounded-xl p-3 shadow-sm"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-2.5 pb-2 border-b border-border/50">
+            <div className="flex items-center gap-2">
+              <Zap size={15} className="text-accent-primary" aria-hidden="true" />
+              <h3 className="text-xs font-semibold text-text-primary tracking-wide uppercase">
+                Quick Workspaces & Desktop Launch
+              </h3>
+            </div>
+            <span className="text-[11px] text-text-muted">
+              Click “+ Desktop” on any group to create a desktop launcher icon
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-0.5">
+            {groups.map((group) => {
+              const groupColor = group.color || 'var(--accent-primary)';
+              const groupItems = items.filter((item) => group.itemIds.includes(item.id));
+              const activeCount = groupItems.filter((item) => {
+                if (group.itemStates && item.id in group.itemStates) {
+                  return group.itemStates[item.id];
+                }
+                return item.enabled;
+              }).length;
+
+              return (
+                <div
+                  key={group.id}
+                  className="flex items-center gap-2 px-3 py-2 bg-surface-2 hover:bg-surface-3/80 border border-border rounded-lg shrink-0 transition-colors"
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: groupColor }}
+                    aria-hidden="true"
+                  />
+                  <span className="text-xs font-medium text-text-primary whitespace-nowrap">
+                    {group.name}
+                  </span>
+                  <span className="font-mono text-[10px] text-text-muted px-1.5 py-0.2 bg-surface-3 rounded border border-border">
+                    {activeCount}/{groupItems.length}
+                  </span>
+
+                  {/* Quick launch */}
+                  <button
+                    type="button"
+                    onClick={() => handleLaunchGroup(group)}
+                    disabled={launchingGroupId === group.id || activeCount === 0}
+                    title={activeCount === 0 ? 'No enabled items' : `Launch ${group.name}`}
+                    className="inline-flex items-center gap-1 h-6 px-2 text-[11px] font-semibold text-white bg-accent-primary hover:bg-accent-hover rounded transition-colors disabled:opacity-40"
+                  >
+                    {launchingGroupId === group.id ? (
+                      <RefreshCw size={11} className="animate-spin" />
+                    ) : (
+                      <Play size={10} />
+                    )}
+                    <span>Run</span>
+                  </button>
+
+                  {/* Create Desktop Icon */}
+                  <button
+                    type="button"
+                    onClick={() => handleCreateDesktopShortcut(group)}
+                    title={`Create desktop shortcut for ${group.name}`}
+                    className="inline-flex items-center gap-1 h-6 px-2 text-[11px] font-medium text-text-secondary hover:text-text-primary bg-surface-1 hover:bg-surface-3 border border-border rounded transition-colors"
+                  >
+                    <Monitor size={11} />
+                    <span>+ Desktop</span>
+                  </button>
+
+                  {/* Toggle Windows Startup */}
+                  <button
+                    type="button"
+                    onClick={() => handleToggleGroupStartup(group)}
+                    title={
+                      group.runAtStartup
+                        ? `${group.name} runs on Windows startup (Click to turn off)`
+                        : `Run ${group.name} on Windows startup (Click to turn on)`
+                    }
+                    className={`inline-flex items-center gap-1 h-6 px-2 text-[11px] font-medium rounded border transition-colors ${
+                      group.runAtStartup
+                        ? 'bg-success/20 text-success border-success/40 hover:bg-success/30 font-semibold'
+                        : 'bg-surface-1 text-text-muted hover:text-text-primary border-border hover:bg-surface-3'
+                    }`}
+                  >
+                    <Zap size={10} className={group.runAtStartup ? 'text-success fill-success/30' : ''} />
+                    <span>{group.runAtStartup ? 'On Startup' : 'Startup'}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Main Content */}
       {loading && items.length === 0 && groups.length === 0 ? (
         <div className="flex flex-col items-center justify-center p-12 bg-surface-2 border border-border rounded-xl">
@@ -871,6 +1011,8 @@ export default function Dashboard({ settings, dataVersion }: DashboardProps) {
                 onToggleExpand={toggleGroupExpand}
                 onLaunchGroup={handleLaunchGroup}
                 onKillGroup={handleKillGroup}
+                onToggleStartup={handleToggleGroupStartup}
+                onCreateDesktopShortcut={handleCreateDesktopShortcut}
                 onToggleGroupItem={handleToggleGroupItem}
                 onLaunchItem={handleLaunchItem}
                 onKillItem={handleKillItem}
@@ -968,6 +1110,8 @@ export default function Dashboard({ settings, dataVersion }: DashboardProps) {
                 onToggleExpand={toggleGroupExpand}
                 onLaunchGroup={handleLaunchGroup}
                 onKillGroup={handleKillGroup}
+                onToggleStartup={handleToggleGroupStartup}
+                onCreateDesktopShortcut={handleCreateDesktopShortcut}
                 onToggleGroupItem={handleToggleGroupItem}
                 onLaunchItem={handleLaunchItem}
                 onKillItem={handleKillItem}

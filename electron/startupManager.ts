@@ -365,6 +365,90 @@ export function syncStartupShortcuts(items: StartupItem[]): void {
 }
 
 /**
+ * Get the Windows Desktop folder path.
+ */
+export function getDesktopFolderPath(): string {
+  return app.getPath('desktop');
+}
+
+/**
+ * Get the .lnk shortcut file path for a group on the Desktop.
+ */
+export function getGroupDesktopShortcutPath(group: { name: string }): string {
+  const safeName = sanitizeFilename(group.name);
+  return path.join(getDesktopFolderPath(), `${safeName}.lnk`);
+}
+
+/**
+ * Get the .lnk shortcut file path for a group in the Windows Startup folder.
+ */
+export function getGroupStartupShortcutPath(group: { name: string }): string {
+  const safeName = sanitizeFilename(group.name);
+  return path.join(getStartupFolderPath(), `${SHORTCUT_PREFIX}Group_${safeName}.lnk`);
+}
+
+/**
+ * Create a desktop shortcut for a group that launches all its items via LaunchFlow.
+ */
+export function createGroupDesktopShortcut(group: { id: string; name: string }): string {
+  const lnkPath = getGroupDesktopShortcutPath(group);
+  const exePath = app.getPath('exe');
+  createLnkShortcut(
+    lnkPath,
+    exePath,
+    `--launch-group "${group.id}"`,
+    `LaunchFlow: Launch ${group.name} group`
+  );
+  return lnkPath;
+}
+
+/**
+ * Create a Windows Startup shortcut for a group.
+ */
+export function createGroupStartupShortcut(group: { id: string; name: string }): string {
+  const lnkPath = getGroupStartupShortcutPath(group);
+  const exePath = app.getPath('exe');
+  createLnkShortcut(
+    lnkPath,
+    exePath,
+    `--launch-group "${group.id}"`,
+    `LaunchFlow Startup: ${group.name}`
+  );
+  return lnkPath;
+}
+
+/**
+ * Remove a Windows Startup shortcut for a group.
+ */
+export function removeGroupStartupShortcut(group: { name: string }): void {
+  const lnkPath = getGroupStartupShortcutPath(group);
+  try {
+    if (fs.existsSync(lnkPath)) {
+      fs.unlinkSync(lnkPath);
+    }
+  } catch (err) {
+    console.error(`Failed to remove group startup shortcut ${lnkPath}:`, err);
+  }
+}
+
+/**
+ * Synchronize all group startup shortcuts according to runAtStartup property.
+ */
+export function syncGroupStartupShortcuts(groups: { id: string; name: string; runAtStartup?: boolean }[]): void {
+  for (const group of groups) {
+    if (group.runAtStartup) {
+      try {
+        createGroupStartupShortcut(group);
+      } catch (err) {
+        console.error(`Failed to create group startup shortcut for ${group.name}:`, err);
+      }
+    } else {
+      removeGroupStartupShortcut(group);
+    }
+  }
+}
+
+/**
  * Enable LaunchFlow itself to start with Windows.
  */
 export function enableSelfStartup(): void {

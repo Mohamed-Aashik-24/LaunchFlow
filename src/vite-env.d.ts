@@ -41,6 +41,8 @@ interface LaunchFlowAPI {
   toggleGroupItem: (groupId: string, itemId: string, enabled: boolean) => Promise<import('./types').StartupGroup[]>;
   launchGroup: (id: string) => Promise<any>;
   killGroup: (id: string) => Promise<{ success: boolean; count?: number; error?: string }>;
+  toggleGroupStartup: (groupId: string, runAtStartup: boolean) => Promise<import('./types').StartupGroup[]>;
+  createGroupDesktopShortcut: (groupId: string) => Promise<{ success: boolean; path?: string; error?: string }>;
   openAddItemWindow: (mode: 'application' | 'folder', itemId?: string) => Promise<{ success: boolean }>;
   openGroupWindow: (groupId?: string) => Promise<{ success: boolean }>;
   openConfirmWindow: (options: import('./types').ConfirmWindowOptions) => Promise<boolean>;
