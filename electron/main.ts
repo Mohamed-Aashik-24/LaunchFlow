@@ -196,14 +196,66 @@ export function openConfirmWindow(options: ConfirmWindowOptions): Promise<boolea
   });
 }
 
+function getTargetGroupId(argv: string[]): string | null {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--launch-group' && i + 1 < argv.length) {
+      return argv[i + 1].replace(/^["']|["']$/g, '').trim();
+    }
+    if (arg.startsWith('--launch-group=')) {
+      return arg.substring('--launch-group='.length).replace(/^["']|["']$/g, '').trim();
+    }
+  }
+  return null;
+}
+
+async function executeGroupLaunch(targetGroupId: string): Promise<void> {
+  const groups = configManager.getGroups();
+  const group = groups.find(
+    (g) => g.id === targetGroupId || g.name.toLowerCase() === targetGroupId.toLowerCase()
+  );
+  if (!group) {
+    console.error(`Group not found for execution: ${targetGroupId}`);
+    return;
+  }
+
+  const items = configManager.getStartupItems();
+  const groupItems = items.filter((item) => {
+    if (!group.itemIds.includes(item.id)) return false;
+    if (group.itemStates && item.id in group.itemStates) {
+      return group.itemStates[item.id];
+    }
+    return item.enabled;
+  });
+
+  for (const item of groupItems) {
+    const delay = item.delay || 0;
+    if (delay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delay * 1000));
+    }
+    try {
+      const res = await processManager.launchItem(item);
+      historyManager.recordLaunch(item, res);
+    } catch (err) {
+      console.error(`Failed to launch item ${item.name} in group ${group.name}:`, err);
+    }
+  }
+}
+
 // Ensure single instance
 const gotTheLock = app.requestSingleInstanceLock();
 
 if (!gotTheLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    // Someone tried to run a second instance, focus our window instead
+  app.on('second-instance', (_event, commandLine) => {
+    const targetGroupId = getTargetGroupId(commandLine);
+    if (targetGroupId) {
+      executeGroupLaunch(targetGroupId);
+      return;
+    }
+
+    // Someone tried to run a second instance normally, focus our window instead
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       if (!mainWindow.isVisible()) mainWindow.show();
@@ -256,9 +308,8 @@ if (!gotTheLock) {
     });
 
     // Check startup or group launch flags
+    const targetGroupId = getTargetGroupId(process.argv);
     const isStartupLaunch = process.argv.includes('--launch-startup');
-    const groupLaunchArgIndex = process.argv.indexOf('--launch-group');
-    const targetGroupId = groupLaunchArgIndex !== -1 && process.argv[groupLaunchArgIndex + 1] ? process.argv[groupLaunchArgIndex + 1] : null;
     const settings = configManager.getSettings();
 
     // If launched via Windows startup, handle startup launch
@@ -277,40 +328,12 @@ if (!gotTheLock) {
 
     // If launched to trigger a specific group
     if (targetGroupId) {
-      setImmediate(async () => {
-        const groups = configManager.getGroups();
-        const group = groups.find((g) => g.id === targetGroupId || g.name.toLowerCase() === targetGroupId.toLowerCase());
-        if (group) {
-          const items = configManager.getStartupItems();
-          const groupItems = items.filter((item) => {
-            if (!group.itemIds.includes(item.id)) return false;
-            if (group.itemStates && item.id in group.itemStates) {
-              return group.itemStates[item.id];
-            }
-            return item.enabled;
-          });
-          for (const item of groupItems) {
-            const delay = item.delay || 0;
-            if (delay > 0) {
-              await new Promise((resolve) => setTimeout(resolve, delay * 1000));
-            }
-            try {
-              const res = await processManager.launchItem(item);
-              historyManager.recordLaunch(item, res);
-            } catch (err) {
-              console.error(`Failed to launch item ${item.name} in group ${group.name}:`, err);
-            }
-          }
-        }
+      setImmediate(() => {
+        executeGroupLaunch(targetGroupId);
       });
     }
 
     createWindow();
-
-    // If launched at Windows startup or as shortcut launcher and startMinimized is enabled, hide or minimize to tray
-    if ((isStartupLaunch || targetGroupId) && settings.startMinimized && mainWindow) {
-      mainWindow.hide();
-    }
 
     // Sync startup shortcuts asynchronously in the background so window opens instantly
     setImmediate(() => {
@@ -405,8 +428,9 @@ function createWindow(): void {
 
   mainWindow.once('ready-to-show', () => {
     const isStartupLaunch = process.argv.includes('--launch-startup');
+    const isGroupLaunch = Boolean(getTargetGroupId(process.argv));
     const settings = configManager.getSettings();
-    if (!isStartupLaunch || !settings.startMinimized) {
+    if (!isStartupLaunch && !isGroupLaunch) {
       mainWindow?.show();
     }
   });

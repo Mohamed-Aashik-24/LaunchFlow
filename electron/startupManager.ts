@@ -149,13 +149,15 @@ function createLnkShortcut(
   targetPath: string,
   args: string = '',
   description: string = '',
-  workingDirectory: string = ''
+  workingDirectory: string = '',
+  iconLocation: string = ''
 ): void {
   const tmpVbs = path.join(
     os.tmpdir(),
     `lf_mkshortcut_${Date.now()}_${Math.floor(Math.random() * 10000)}.vbs`
   );
   const workDir = workingDirectory || path.dirname(targetPath);
+  const iconLineVbs = iconLocation ? `s.IconLocation = "${iconLocation.replace(/"/g, '""')},0"` : '';
 
   const vbsContent = `
 Set ws = CreateObject("WScript.Shell")
@@ -164,6 +166,7 @@ s.TargetPath = "${targetPath.replace(/"/g, '""')}"
 s.Arguments = "${args.replace(/"/g, '""')}"
 s.Description = "${description.replace(/"/g, '""')}"
 s.WorkingDirectory = "${workDir.replace(/"/g, '""')}"
+${iconLineVbs}
 s.Save
 `.trim();
 
@@ -176,6 +179,7 @@ s.Save
   } catch (err: any) {
     // Fallback to powershell if cscript encounters issues
     const esc = (s: string) => s.replace(/'/g, "''");
+    const iconLinePs = iconLocation ? `$shortcut.IconLocation = '${esc(iconLocation)},0'; ` : '';
     const psScript = `
 $ws = New-Object -ComObject WScript.Shell
 $shortcut = $ws.CreateShortcut('${esc(lnkPath)}')
@@ -183,6 +187,7 @@ $shortcut.TargetPath = '${esc(targetPath)}'
 $shortcut.Arguments = '${esc(args)}'
 $shortcut.Description = '${esc(description)}'
 $shortcut.WorkingDirectory = '${esc(workDir)}'
+${iconLinePs}
 $shortcut.Save()
 `.trim();
     try {
@@ -371,6 +376,77 @@ export function getDesktopFolderPath(): string {
   return app.getPath('desktop');
 }
 
+function getFallbackIconPath(): string {
+  const iconName = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+  const candidates = [
+    path.join(__dirname, '..', 'public', iconName),
+    path.join(__dirname, '..', 'dist', iconName),
+    path.join(app.getAppPath(), 'public', iconName),
+    path.join(app.getAppPath(), 'dist', iconName),
+    path.join(__dirname, '..', 'public', 'icon.png'),
+    path.join(app.getAppPath(), 'public', 'icon.png'),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  return '';
+}
+
+/**
+ * Generate a dynamic .ico file using the group's first letter and its color.
+ */
+export function ensureGroupIcon(group: { id: string; name: string; color?: string }): string {
+  const iconsDir = path.join(app.getPath('userData'), 'icons');
+  if (!fs.existsSync(iconsDir)) {
+    fs.mkdirSync(iconsDir, { recursive: true });
+  }
+
+  const safeId = sanitizeFilename(group.id);
+  const iconPath = path.join(iconsDir, `group_${safeId}.ico`);
+  const firstLetter = (group.name.trim()[0] || 'G').toUpperCase();
+  const hexColor = group.color || '#7C5CFC';
+
+  try {
+    const psScript = `
+Add-Type -AssemblyName System.Drawing;
+$bmp = New-Object System.Drawing.Bitmap 128, 128;
+$g = [System.Drawing.Graphics]::FromImage($bmp);
+$g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias;
+$g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit;
+$color = [System.Drawing.ColorTranslator]::FromHtml('${hexColor}');
+$brush = New-Object System.Drawing.SolidBrush $color;
+$g.FillEllipse($brush, 4, 4, 120, 120);
+$pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(80, 255, 255, 255), 2.5);
+$g.DrawEllipse($pen, 5, 5, 118, 118);
+$font = New-Object System.Drawing.Font ('Segoe UI', [float]60, [System.Drawing.FontStyle]::Bold);
+$sf = New-Object System.Drawing.StringFormat;
+$sf.Alignment = [System.Drawing.StringAlignment]::Center;
+$sf.LineAlignment = [System.Drawing.StringAlignment]::Center;
+$rect = New-Object System.Drawing.RectangleF 0, 0, 128, 128;
+$g.DrawString('${firstLetter}', $font, [System.Drawing.Brushes]::White, $rect, $sf);
+$hIcon = $bmp.GetHicon();
+$icon = [System.Drawing.Icon]::FromHandle($hIcon);
+$fs = [System.IO.File]::Create('${iconPath.replace(/'/g, "''")}');
+$icon.Save($fs);
+$fs.Close();
+$icon.Dispose();
+$bmp.Dispose();
+`.trim();
+
+    execSync(
+      `powershell -NoProfile -NonInteractive -Command "${psScript.replace(/"/g, '\\"').replace(/\n/g, '; ')}"`,
+      { windowsHide: true, timeout: 8000 }
+    );
+    if (fs.existsSync(iconPath)) {
+      return iconPath;
+    }
+  } catch (err) {
+    console.error(`Failed to generate custom icon for group ${group.name}:`, err);
+  }
+
+  return getFallbackIconPath();
+}
+
 /**
  * Get the .lnk shortcut file path for a group on the Desktop.
  */
@@ -390,14 +466,17 @@ export function getGroupStartupShortcutPath(group: { name: string }): string {
 /**
  * Create a desktop shortcut for a group that launches all its items via LaunchFlow.
  */
-export function createGroupDesktopShortcut(group: { id: string; name: string }): string {
+export function createGroupDesktopShortcut(group: { id: string; name: string; color?: string }): string {
   const lnkPath = getGroupDesktopShortcutPath(group);
   const exePath = app.getPath('exe');
+  const iconPath = ensureGroupIcon(group);
   createLnkShortcut(
     lnkPath,
     exePath,
     `--launch-group "${group.id}"`,
-    `LaunchFlow: Launch ${group.name} group`
+    `LaunchFlow: Launch ${group.name} group`,
+    path.dirname(exePath),
+    iconPath
   );
   return lnkPath;
 }
@@ -405,14 +484,17 @@ export function createGroupDesktopShortcut(group: { id: string; name: string }):
 /**
  * Create a Windows Startup shortcut for a group.
  */
-export function createGroupStartupShortcut(group: { id: string; name: string }): string {
+export function createGroupStartupShortcut(group: { id: string; name: string; color?: string }): string {
   const lnkPath = getGroupStartupShortcutPath(group);
   const exePath = app.getPath('exe');
+  const iconPath = ensureGroupIcon(group);
   createLnkShortcut(
     lnkPath,
     exePath,
     `--launch-group "${group.id}"`,
-    `LaunchFlow Startup: ${group.name}`
+    `LaunchFlow Startup: ${group.name}`,
+    path.dirname(exePath),
+    iconPath
   );
   return lnkPath;
 }

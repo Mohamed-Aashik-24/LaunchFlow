@@ -231,7 +231,7 @@ export default function GroupFolderCard({
               className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium bg-surface-2 hover:bg-surface-3 text-text-secondary hover:text-text-primary border border-border transition-colors duration-150"
             >
               <Monitor size={13} aria-hidden="true" />
-              <span className="hidden lg:inline">Desktop</span>
+              <span className="hidden sm:inline">Desktop</span>
             </button>
           )}
 
