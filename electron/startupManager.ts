@@ -393,7 +393,7 @@ function getFallbackIconPath(): string {
 }
 
 /**
- * Generate a dynamic .ico file using the group's first letter and its color.
+ * Generate a dynamic .ico file using the group's first letter (in black) and its color.
  */
 export function ensureGroupIcon(group: { id: string; name: string; color?: string }): string {
   const iconsDir = path.join(app.getPath('userData'), 'icons');
@@ -416,14 +416,14 @@ $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
 $color = [System.Drawing.ColorTranslator]::FromHtml('${hexColor}');
 $brush = New-Object System.Drawing.SolidBrush $color;
 $g.FillEllipse($brush, 4, 4, 120, 120);
-$pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(80, 255, 255, 255), 2.5);
+$pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(110, 0, 0, 0), 2.5);
 $g.DrawEllipse($pen, 5, 5, 118, 118);
-$font = New-Object System.Drawing.Font ('Segoe UI', [float]60, [System.Drawing.FontStyle]::Bold);
+$font = New-Object System.Drawing.Font ('Segoe UI', [float]62, [System.Drawing.FontStyle]::Bold);
 $sf = New-Object System.Drawing.StringFormat;
 $sf.Alignment = [System.Drawing.StringAlignment]::Center;
 $sf.LineAlignment = [System.Drawing.StringAlignment]::Center;
-$rect = New-Object System.Drawing.RectangleF 0, 0, 128, 128;
-$g.DrawString('${firstLetter}', $font, [System.Drawing.Brushes]::White, $rect, $sf);
+$rect = New-Object System.Drawing.RectangleF 0, 2, 128, 128;
+$g.DrawString('${firstLetter}', $font, [System.Drawing.Brushes]::Black, $rect, $sf);
 $hIcon = $bmp.GetHicon();
 $icon = [System.Drawing.Icon]::FromHandle($hIcon);
 $fs = [System.IO.File]::Create('${iconPath.replace(/'/g, "''")}');
@@ -445,6 +445,17 @@ $bmp.Dispose();
   }
 
   return getFallbackIconPath();
+}
+
+/**
+ * Notify Windows Explorer to refresh desktop/shell icon cache.
+ */
+function refreshShellIcons(): void {
+  try {
+    execSync('ie4uinit.exe -show', { windowsHide: true, timeout: 3000 });
+  } catch {
+    // Ignore on non-supported Windows builds
+  }
 }
 
 /**
@@ -473,11 +484,12 @@ export function createGroupDesktopShortcut(group: { id: string; name: string; co
   createLnkShortcut(
     lnkPath,
     exePath,
-    `--launch-group "${group.id}"`,
+    `--launch-group=${group.id}`,
     `LaunchFlow: Launch ${group.name} group`,
     path.dirname(exePath),
     iconPath
   );
+  refreshShellIcons();
   return lnkPath;
 }
 
@@ -491,7 +503,7 @@ export function createGroupStartupShortcut(group: { id: string; name: string; co
   createLnkShortcut(
     lnkPath,
     exePath,
-    `--launch-group "${group.id}"`,
+    `--launch-group=${group.id}`,
     `LaunchFlow Startup: ${group.name}`,
     path.dirname(exePath),
     iconPath
@@ -514,9 +526,9 @@ export function removeGroupStartupShortcut(group: { name: string }): void {
 }
 
 /**
- * Synchronize all group startup shortcuts according to runAtStartup property.
+ * Synchronize all group startup shortcuts and update any existing desktop shortcuts.
  */
-export function syncGroupStartupShortcuts(groups: { id: string; name: string; runAtStartup?: boolean }[]): void {
+export function syncGroupStartupShortcuts(groups: { id: string; name: string; color?: string; runAtStartup?: boolean }[]): void {
   for (const group of groups) {
     if (group.runAtStartup) {
       try {
@@ -526,6 +538,16 @@ export function syncGroupStartupShortcuts(groups: { id: string; name: string; ru
       }
     } else {
       removeGroupStartupShortcut(group);
+    }
+
+    // Refresh existing desktop shortcut if user already placed it on Desktop
+    const desktopShortcutPath = getGroupDesktopShortcutPath(group);
+    if (fs.existsSync(desktopShortcutPath)) {
+      try {
+        createGroupDesktopShortcut(group);
+      } catch (err) {
+        console.error(`Failed to refresh desktop shortcut for ${group.name}:`, err);
+      }
     }
   }
 }

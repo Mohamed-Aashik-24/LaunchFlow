@@ -196,16 +196,39 @@ export function openConfirmWindow(options: ConfirmWindowOptions): Promise<boolea
   });
 }
 
-function getTargetGroupId(argv: string[]): string | null {
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === '--launch-group' && i + 1 < argv.length) {
-      return argv[i + 1].replace(/^["']|["']$/g, '').trim();
-    }
+function getTargetGroupId(argv: string[], additionalData?: unknown): string | null {
+  const rawArgv =
+    additionalData &&
+    typeof additionalData === 'object' &&
+    'argv' in additionalData &&
+    Array.isArray((additionalData as { argv?: unknown }).argv)
+      ? (additionalData as { argv: string[] }).argv
+      : argv;
+
+  // 1. Check original/unreordered argv or --launch-group=<id> syntax
+  for (let i = 0; i < rawArgv.length; i++) {
+    const arg = String(rawArgv[i] || '');
     if (arg.startsWith('--launch-group=')) {
-      return arg.substring('--launch-group='.length).replace(/^["']|["']$/g, '').trim();
+      const val = arg.substring('--launch-group='.length).replace(/^["']|["']$/g, '').trim();
+      if (val) return val;
+    }
+    if (arg === '--launch-group' && i + 1 < rawArgv.length) {
+      const next = String(rawArgv[i + 1] || '').replace(/^["']|["']$/g, '').trim();
+      if (next && !next.startsWith('--')) return next;
     }
   }
+
+  // 2. Fallback: Chromium single-instance commandLine reorders --flags to front and places positional args at the end
+  if (argv.includes('--launch-group')) {
+    for (let i = 1; i < argv.length; i++) {
+      const candidate = String(argv[i] || '').replace(/^["']|["']$/g, '').trim();
+      if (!candidate || candidate.startsWith('--') || candidate.startsWith('/')) continue;
+      const lower = candidate.toLowerCase();
+      if (lower.endsWith('.exe') || lower.endsWith('.js') || lower.endsWith('.asar')) continue;
+      return candidate;
+    }
+  }
+
   return null;
 }
 
@@ -240,17 +263,27 @@ async function executeGroupLaunch(targetGroupId: string): Promise<void> {
       console.error(`Failed to launch item ${item.name} in group ${group.name}:`, err);
     }
   }
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('items-updated');
+  }
 }
 
-// Ensure single instance
-const gotTheLock = app.requestSingleInstanceLock();
+// Ensure single instance (pass original un-reordered process.argv via additionalData)
+const gotTheLock = app.requestSingleInstanceLock({ argv: process.argv });
 
 if (!gotTheLock) {
   app.quit();
 } else {
-  app.on('second-instance', (_event, commandLine) => {
-    const targetGroupId = getTargetGroupId(commandLine);
+  app.on('second-instance', (_event, commandLine, _workingDirectory, additionalData) => {
+    const targetGroupId = getTargetGroupId(commandLine, additionalData);
     if (targetGroupId) {
+      // Minimize LaunchFlow window if visible so launched apps stay in focus
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isVisible() && !mainWindow.isMinimized()) {
+          mainWindow.minimize();
+        }
+      }
       executeGroupLaunch(targetGroupId);
       return;
     }
@@ -430,7 +463,14 @@ function createWindow(): void {
     const isStartupLaunch = process.argv.includes('--launch-startup');
     const isGroupLaunch = Boolean(getTargetGroupId(process.argv));
     const settings = configManager.getSettings();
-    if (!isStartupLaunch && !isGroupLaunch) {
+    if (isGroupLaunch) {
+      if (settings.minimizeToTray) {
+        mainWindow?.hide();
+      } else {
+        mainWindow?.showInactive();
+        mainWindow?.minimize();
+      }
+    } else if (!isStartupLaunch || !settings.startMinimized) {
       mainWindow?.show();
     }
   });
