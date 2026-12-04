@@ -18,6 +18,7 @@ import {
   Play,
   ArrowUpDown,
   ChevronDown,
+  Zap,
 } from 'lucide-react';
 import type { AppSettings, StartupGroup, StartupItem } from '../types';
 import Header from '../components/Header';
@@ -204,6 +205,32 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
         setTimeout(() => {
           setRunningItemIds((prev) => ({ ...prev, [item.id]: false }));
         }, 600);
+      }
+    },
+    [showToast]
+  );
+
+  const handleToggleStartup = useCallback(
+    async (item: StartupItem) => {
+      const nextEnabled = !item.enabled;
+      try {
+        const res = await window.launchflow.toggleStartupItem(item.id, nextEnabled);
+        if (Array.isArray(res)) {
+          setItems(res);
+          showToast(
+            nextEnabled
+              ? `“${item.name}” enabled for Windows Startup`
+              : `“${item.name}” removed from Windows Startup`
+          );
+        } else {
+          const err = extractError(res);
+          if (err) showToast(err, 'error');
+        }
+      } catch (err) {
+        showToast(
+          `Failed to update startup: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          'error'
+        );
       }
     },
     [showToast]
@@ -647,16 +674,6 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
             const isDragTarget = dragOverItemId === item.id;
             const isRunning = Boolean(runningItemIds[item.id]);
 
-            // Format last edit date
-            const editDate = item.updatedAt || item.createdAt;
-            const formattedDate = editDate
-              ? new Date(editDate).toLocaleDateString(undefined, {
-                  month: 'short',
-                  day: 'numeric',
-                  year: 'numeric',
-                })
-              : 'Unknown';
-
             return (
               <div
                 key={item.id}
@@ -743,17 +760,38 @@ export default function Items({ settings, dataVersion }: ItemsProps) {
                         {grp.name}
                       </span>
                     ))}
-                    <span
-                      className="text-[11px] text-text-muted/70 ml-auto hidden lg:inline-block"
-                      title={`Last edited: ${editDate || 'Unknown'}`}
-                    >
-                      Edited {formattedDate}
-                    </span>
                   </div>
                 </div>
 
-                {/* Controls: Run / Open, Edit, and Remove */}
+                {/* Controls: Startup, Run / Open, Edit, and Remove */}
                 <div className="flex items-center gap-2 shrink-0 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleStartup(item)}
+                    aria-label={
+                      item.enabled
+                        ? `Disable Windows startup for ${item.name}`
+                        : `Enable Windows startup for ${item.name}`
+                    }
+                    title={
+                      item.enabled
+                        ? 'Runs on Windows Startup (Click to disable)'
+                        : 'Enable to run on Windows Startup'
+                    }
+                    className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium border transition-colors duration-150 ${
+                      item.enabled
+                        ? 'bg-success/15 text-success border-success/30 hover:bg-success/25'
+                        : 'bg-surface-2 text-text-muted hover:text-text-primary border-border hover:bg-surface-3'
+                    }`}
+                  >
+                    <Zap
+                      size={13}
+                      className={item.enabled ? 'text-success fill-success/20' : ''}
+                      aria-hidden="true"
+                    />
+                    <span className="hidden sm:inline">{item.enabled ? 'On Startup' : 'Startup'}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => handleRunItem(item)}
