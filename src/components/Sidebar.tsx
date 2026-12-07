@@ -50,7 +50,10 @@ export default function Sidebar({ currentPage, onNavigate, version, customTitle 
             <div key={page} className="relative group">
               <button
                 type="button"
-                onClick={() => onNavigate(page)}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onNavigate(page);
+                }}
                 aria-current={isActive ? 'page' : undefined}
                 aria-label={label}
                 className={`
@@ -80,7 +83,7 @@ export default function Sidebar({ currentPage, onNavigate, version, customTitle 
 
               <div
                 role="tooltip"
-                className="glass-surface absolute left-full top-1/2 -translate-y-1/2 ml-3 px-3 py-1.5 border border-border-strong text-text-primary text-xs font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 z-50 whitespace-nowrap"
+                className="glass-surface absolute left-full top-1/2 -translate-y-1/2 ml-3 px-3 py-1.5 border border-border-strong text-text-primary text-xs font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50 whitespace-nowrap"
               >
                 {label}
               </div>
