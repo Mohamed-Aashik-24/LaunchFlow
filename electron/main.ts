@@ -8,6 +8,7 @@ import * as configManager from './configManager';
 import * as startupManager from './startupManager';
 import * as processManager from './processManager';
 import * as historyManager from './historyManager';
+import { callRustSync, shutdownRustDaemon } from './rustBridge';
 
 let mainWindow: BrowserWindow | null = null;
 let addItemWindow: BrowserWindow | null = null;
@@ -197,39 +198,18 @@ export function openConfirmWindow(options: ConfirmWindowOptions): Promise<boolea
 }
 
 function getTargetGroupId(argv: string[], additionalData?: unknown): string | null {
-  const rawArgv =
+  const additionalArgv =
     additionalData &&
     typeof additionalData === 'object' &&
     'argv' in additionalData &&
     Array.isArray((additionalData as { argv?: unknown }).argv)
       ? (additionalData as { argv: string[] }).argv
-      : argv;
+      : undefined;
 
-  // 1. Check original/unreordered argv or --launch-group=<id> syntax
-  for (let i = 0; i < rawArgv.length; i++) {
-    const arg = String(rawArgv[i] || '');
-    if (arg.startsWith('--launch-group=')) {
-      const val = arg.substring('--launch-group='.length).replace(/^["']|["']$/g, '').trim();
-      if (val) return val;
-    }
-    if (arg === '--launch-group' && i + 1 < rawArgv.length) {
-      const next = String(rawArgv[i + 1] || '').replace(/^["']|["']$/g, '').trim();
-      if (next && !next.startsWith('--')) return next;
-    }
-  }
-
-  // 2. Fallback: Chromium single-instance commandLine reorders --flags to front and places positional args at the end
-  if (argv.includes('--launch-group')) {
-    for (let i = 1; i < argv.length; i++) {
-      const candidate = String(argv[i] || '').replace(/^["']|["']$/g, '').trim();
-      if (!candidate || candidate.startsWith('--') || candidate.startsWith('/')) continue;
-      const lower = candidate.toLowerCase();
-      if (lower.endsWith('.exe') || lower.endsWith('.js') || lower.endsWith('.asar')) continue;
-      return candidate;
-    }
-  }
-
-  return null;
+  return callRustSync<string | null>('getTargetGroupId', {
+    argv,
+    additionalArgv,
+  });
 }
 
 async function executeGroupLaunch(targetGroupId: string): Promise<void> {
@@ -243,13 +223,7 @@ async function executeGroupLaunch(targetGroupId: string): Promise<void> {
   }
 
   const items = configManager.getStartupItems();
-  const groupItems = items.filter((item) => {
-    if (!group.itemIds.includes(item.id)) return false;
-    if (group.itemStates && item.id in group.itemStates) {
-      return group.itemStates[item.id];
-    }
-    return item.enabled;
-  });
+  const groupItems = callRustSync<typeof items>('getEnabledGroupItems', { group, items });
 
   for (const item of groupItems) {
     const delay = item.delay || 0;
@@ -506,6 +480,7 @@ function createWindow(): void {
 app.on('before-quit', () => {
   isQuitting = true;
   destroyTray();
+  shutdownRustDaemon();
 });
 
 app.on('window-all-closed', () => {

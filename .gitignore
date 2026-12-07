@@ -7,6 +7,7 @@ node_modules/
 dist/
 dist-electron/
 release/
+rust-core/target/
 
 # Logs & temp files
 *.log

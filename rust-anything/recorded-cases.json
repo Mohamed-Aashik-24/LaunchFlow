@@ -1,0 +1,175 @@
+{
+  "recordedAt": "2026-12-07T12:28:25.082Z",
+  "fileManager": [
+    {
+      "fn": "validatePath",
+      "label": "empty_path",
+      "input": "",
+      "output": {
+        "valid": false,
+        "error": "Path is empty"
+      }
+    },
+    {
+      "fn": "validatePath",
+      "label": "whitespace_path",
+      "input": "   ",
+      "output": {
+        "valid": false,
+        "error": "Path is empty"
+      }
+    },
+    {
+      "fn": "validatePath",
+      "label": "nonexistent_path",
+      "input": "C:\\Users\\MOHAME~1\\AppData\\Local\\Temp\\lf_record_8CDhKO\\missing_file.exe",
+      "output": {
+        "valid": false,
+        "error": "Path does not exist"
+      }
+    },
+    {
+      "fn": "validatePath",
+      "label": "valid_exe",
+      "input": "C:\\Users\\MOHAME~1\\AppData\\Local\\Temp\\lf_record_8CDhKO\\sample_app.exe",
+      "output": {
+        "valid": true
+      }
+    },
+    {
+      "fn": "validatePath",
+      "label": "valid_folder",
+      "input": "C:\\Users\\MOHAME~1\\AppData\\Local\\Temp\\lf_record_8CDhKO\\SampleFolder",
+      "output": {
+        "valid": true
+      }
+    },
+    {
+      "fn": "validatePath",
+      "label": "unsupported_ext",
+      "input": "C:\\Users\\MOHAME~1\\AppData\\Local\\Temp\\lf_record_8CDhKO\\notes.txt",
+      "output": {
+        "valid": false,
+        "error": "Unsupported file type \".txt\". Supported: .exe, .bat, .cmd, .com, .msi, .lnk, .vbs, .ps1"
+      }
+    },
+    {
+      "fn": "validateApplicationPath",
+      "label": "folder_passed_as_app",
+      "input": "C:\\Users\\MOHAME~1\\AppData\\Local\\Temp\\lf_record_8CDhKO\\SampleFolder",
+      "output": {
+        "valid": false,
+        "error": "Path is not a file"
+      }
+    },
+    {
+      "fn": "validateFolderPath",
+      "label": "file_passed_as_folder",
+      "input": "C:\\Users\\MOHAME~1\\AppData\\Local\\Temp\\lf_record_8CDhKO\\sample_app.exe",
+      "output": {
+        "valid": false,
+        "error": "Path is not a directory"
+      }
+    },
+    {
+      "fn": "getFileInfo",
+      "label": "valid_exe_info",
+      "input": "C:\\Users\\MOHAME~1\\AppData\\Local\\Temp\\lf_record_8CDhKO\\sample_app.exe",
+      "output": {
+        "name": "sample_app.exe",
+        "extension": ".exe",
+        "size": 26
+      }
+    },
+    {
+      "fn": "getFileInfo",
+      "label": "missing_file_info",
+      "input": "C:\\Users\\MOHAME~1\\AppData\\Local\\Temp\\lf_record_8CDhKO\\missing.exe",
+      "output": null
+    }
+  ],
+  "configManager": [
+    {
+      "step": "loadConfig_initial",
+      "settings": {
+        "startWithWindows": false,
+        "minimizeToTray": false,
+        "theme": "dark",
+        "notifications": true,
+        "startMinimized": false,
+        "defaultDelay": 0,
+        "launchEnabledOnStart": false,
+        "accentColor": "#7C5CFC",
+        "collapseGroupsByDefault": true,
+        "compactMode": false,
+        "customTitle": ""
+      },
+      "itemCount": 0,
+      "groupCount": 0
+    },
+    {
+      "step": "addStartupItem_1",
+      "count": 1,
+      "item0Name": "App One"
+    },
+    {
+      "step": "addStartupItem_duplicate_path",
+      "error": "An item with this path already exists: \"App One\""
+    },
+    {
+      "step": "reorderStartupItems",
+      "order": [
+        "item_folder_1",
+        "item_app_1"
+      ]
+    },
+    {
+      "step": "toggleStartupItem",
+      "enabled": true
+    },
+    {
+      "step": "group_operations",
+      "itemIds": [
+        "item_app_1",
+        "item_folder_1"
+      ],
+      "itemStates": {
+        "item_folder_1": true,
+        "item_app_1": false
+      },
+      "runAtStartup": true
+    },
+    {
+      "step": "settings_update_and_reset",
+      "updatedTheme": "light",
+      "updatedDelay": 10,
+      "resetTheme": "dark",
+      "resetDelay": 0
+    }
+  ],
+  "historyManager": [
+    {
+      "case": "success",
+      "status": "success",
+      "duration": 42
+    },
+    {
+      "case": "not_found",
+      "status": "not_found"
+    },
+    {
+      "case": "access_denied",
+      "status": "access_denied"
+    },
+    {
+      "case": "failed",
+      "status": "failed"
+    },
+    {
+      "case": "history_cap_500",
+      "length": 500,
+      "newestId": "h_504"
+    }
+  ],
+  "startupManager": []
+}

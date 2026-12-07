@@ -8,6 +8,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && tsc -p tsconfig.electron.json",
+    "rust:build": "cd rust-core && cargo +stable-x86_64-pc-windows-gnu build --release",
+    "rust:test": "cd rust-core && cargo +stable-x86_64-pc-windows-gnu test",
+    "rust:gate": "node rust-anything/gate.js",
     "preview": "vite preview",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "electron:build": "npm run build && electron-builder --dir",
@@ -46,6 +49,12 @@
       "dist/**/*",
       "dist-electron/**/*",
       "public/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "rust-core/target/x86_64-pc-windows-gnu/release/launchflow-core.exe",
+        "to": "launchflow-core.exe"
+      }
     ],
     "win": {
       "target": [
