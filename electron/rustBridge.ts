@@ -157,6 +157,10 @@ export function callRustAsync<T = any>(op: string, params: Record<string, any> =
   });
 }
 
+export function warmRustDaemon(): void {
+  ensureDaemon();
+}
+
 export function shutdownRustDaemon(): void {
   if (daemonProc && !daemonProc.killed) {
     try {

@@ -8,7 +8,7 @@ import * as configManager from './configManager';
 import * as startupManager from './startupManager';
 import * as processManager from './processManager';
 import * as historyManager from './historyManager';
-import { callRustSync, shutdownRustDaemon } from './rustBridge';
+import { callRustAsync, callRustSync, warmRustDaemon, shutdownRustDaemon } from './rustBridge';
 
 let mainWindow: BrowserWindow | null = null;
 let addItemWindow: BrowserWindow | null = null;
@@ -213,7 +213,10 @@ function getTargetGroupId(argv: string[], additionalData?: unknown): string | nu
 }
 
 async function executeGroupLaunch(targetGroupId: string): Promise<void> {
-  const groups = configManager.getGroups();
+  const [groups, items] = await Promise.all([
+    callRustAsync<ReturnType<typeof configManager.getGroups>>('getGroups'),
+    callRustAsync<ReturnType<typeof configManager.getStartupItems>>('getStartupItems'),
+  ]);
   const group = groups.find(
     (g) => g.id === targetGroupId || g.name.toLowerCase() === targetGroupId.toLowerCase()
   );
@@ -222,21 +225,11 @@ async function executeGroupLaunch(targetGroupId: string): Promise<void> {
     return;
   }
 
-  const items = configManager.getStartupItems();
-  const groupItems = callRustSync<typeof items>('getEnabledGroupItems', { group, items });
-
-  for (const item of groupItems) {
-    const delay = item.delay || 0;
-    if (delay > 0) {
-      await new Promise((resolve) => setTimeout(resolve, delay * 1000));
-    }
-    try {
-      const res = await processManager.launchItem(item);
-      historyManager.recordLaunch(item, res);
-    } catch (err) {
-      console.error(`Failed to launch item ${item.name} in group ${group.name}:`, err);
-    }
-  }
+  const groupItems = await callRustAsync<typeof items>('getEnabledGroupItems', { group, items });
+  const seqResults = await processManager.launchItemsSequentially(groupItems);
+  await historyManager.recordLaunchBatchAsync(
+    seqResults.map(({ item, result }) => [item, result])
+  );
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('items-updated');
@@ -271,6 +264,9 @@ if (!gotTheLock) {
   });
 
   app.whenReady().then(async () => {
+    // Pre-warm persistent Rust daemon so launches and IPC have ~0.3ms latency
+    warmRustDaemon();
+
     // Register all IPC handlers
     registerIpcHandlers();
 
@@ -319,17 +315,21 @@ if (!gotTheLock) {
     const isStartupLaunch = process.argv.includes('--launch-startup');
     const settings = configManager.getSettings();
 
-    // If launched via Windows startup, handle startup launch
+    // If launched via Windows startup, handle startup launch in exact group -> item enabled order
     if (isStartupLaunch) {
-      const items = configManager.getStartupItems();
-      // Launch all enabled items with their individual delays
-      processManager.launchAllEnabled(items).then((results) => {
-        for (const { itemId, result } of results) {
-          const item = items.find((i) => i.id === itemId);
-          if (item) {
-            historyManager.recordLaunch(item, result);
-          }
-        }
+      setImmediate(async () => {
+        const [groups, items] = await Promise.all([
+          callRustAsync<ReturnType<typeof configManager.getGroups>>('getGroups'),
+          callRustAsync<ReturnType<typeof configManager.getStartupItems>>('getStartupItems'),
+        ]);
+        const orderedQueue = await callRustAsync<typeof items>('getAllLaunchQueue', {
+          groups,
+          items,
+        });
+        const seqResults = await processManager.launchItemsSequentially(orderedQueue);
+        await historyManager.recordLaunchBatchAsync(
+          seqResults.map(({ item, result }) => [item, result])
+        );
       });
     }
 
@@ -342,15 +342,21 @@ if (!gotTheLock) {
 
     createWindow();
 
-    // Sync startup shortcuts asynchronously in the background so window opens instantly
-    setImmediate(() => {
-      const items = configManager.getStartupItems();
-      const groups = configManager.getGroups();
-      startupManager.syncStartupShortcuts(items);
-      startupManager.syncGroupStartupShortcuts(groups);
+    // Sync startup shortcuts asynchronously in the background via persistent Rust daemon (never blocks UI)
+    setImmediate(async () => {
+      try {
+        const [items, groups] = await Promise.all([
+          callRustAsync<ReturnType<typeof configManager.getStartupItems>>('getStartupItems'),
+          callRustAsync<ReturnType<typeof configManager.getGroups>>('getGroups'),
+        ]);
+        await startupManager.syncStartupShortcutsAsync(items);
+        await startupManager.syncGroupStartupShortcutsAsync(groups);
 
-      if (settings.startWithWindows) {
-        startupManager.enableSelfStartup();
+        if (settings.startWithWindows) {
+          startupManager.enableSelfStartup();
+        }
+      } catch (err) {
+        console.error('Background shortcut sync failed:', err);
       }
     });
   });

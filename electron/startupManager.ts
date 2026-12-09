@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { app } from 'electron';
 import { StartupItem } from './types';
-import { callRustSync } from './rustBridge';
+import { callRustAsync, callRustSync } from './rustBridge';
 
 const SHORTCUT_PREFIX = 'LaunchFlow_';
 
@@ -79,6 +79,13 @@ export function syncStartupShortcuts(items: StartupItem[]): void {
   });
 }
 
+export function syncStartupShortcutsAsync(items: StartupItem[]): Promise<void> {
+  return callRustAsync('syncStartupShortcuts', {
+    items,
+    startupDir: getStartupFolderPath(),
+  });
+}
+
 export function getGroupDesktopShortcutPath(group: { name: string }): string {
   const safeName = callRustSync<string>('sanitizeFilename', { name: group.name });
   return path.join(getDesktopFolderPath(), `${safeName}.lnk`);
@@ -122,6 +129,17 @@ export function syncGroupStartupShortcuts(
   groups: { id: string; name: string; color?: string; runAtStartup?: boolean }[]
 ): void {
   callRustSync('syncGroupStartupShortcuts', {
+    groups,
+    exePath: app.getPath('exe'),
+    startupDir: getStartupFolderPath(),
+    desktopDir: getDesktopFolderPath(),
+  });
+}
+
+export function syncGroupStartupShortcutsAsync(
+  groups: { id: string; name: string; color?: string; runAtStartup?: boolean }[]
+): Promise<void> {
+  return callRustAsync('syncGroupStartupShortcuts', {
     groups,
     exePath: app.getPath('exe'),
     startupDir: getStartupFolderPath(),

@@ -5,7 +5,7 @@ use std::process::Command;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-use crate::file_manager::resolve_lnk_shortcut;
+use crate::file_manager::{parse_lnk_binary, resolve_lnk_shortcut};
 use crate::types::{StartupGroup, StartupItem};
 
 const SHORTCUT_PREFIX: &str = "LaunchFlow_";
@@ -530,6 +530,7 @@ pub fn ensure_group_icon(
 
     let safe_id = sanitize_filename(group_id);
     let icon_path = icons_dir.join(format!("group_{}.ico", safe_id));
+    let meta_path = icons_dir.join(format!("group_{}.ico.meta", safe_id));
     let first_char = name
         .trim()
         .chars()
@@ -537,6 +538,17 @@ pub fn ensure_group_icon(
         .unwrap_or('G')
         .to_ascii_uppercase();
     let hex_color = color.unwrap_or("#7C5CFC");
+    let expected_meta = format!("{}|{}|black", first_char, hex_color);
+
+    // Fast path: if icon & matching black-letter metadata already exist, return immediately
+    if icon_path.exists() {
+        if let Ok(existing_meta) = fs::read_to_string(&meta_path) {
+            if existing_meta.trim() == expected_meta {
+                return Ok(icon_path.to_string_lossy().to_string());
+            }
+        }
+    }
+
     let rgb = parse_hex_color(hex_color);
 
     // Try PowerShell System.Drawing first for smooth TrueType Segoe UI typography;
@@ -555,12 +567,14 @@ pub fn ensure_group_icon(
 
     if let Ok(out) = ps.output() {
         if out.status.success() && icon_path.exists() {
+            let _ = fs::write(&meta_path, &expected_meta);
             return Ok(icon_path.to_string_lossy().to_string());
         }
     }
 
     // Pure-Rust fallback (no subprocess required)
     if write_pure_rust_ico(&icon_path, first_char, rgb).is_ok() && icon_path.exists() {
+        let _ = fs::write(&meta_path, &expected_meta);
         return Ok(icon_path.to_string_lossy().to_string());
     }
 
@@ -643,6 +657,27 @@ pub fn remove_group_startup_shortcut(startup_dir: &str, name: &str) {
     }
 }
 
+fn group_shortcut_needs_update(lnk_path: &Path, user_data: &str, group: &StartupGroup, exe_path: &str) -> bool {
+    if !lnk_path.exists() {
+        return true;
+    }
+    let icons_dir = Path::new(user_data).join("icons");
+    let safe_id = sanitize_filename(&group.id);
+    let meta_path = icons_dir.join(format!("group_{}.ico.meta", safe_id));
+    let first_char = group.name.trim().chars().next().unwrap_or('G').to_ascii_uppercase();
+    let expected_meta = format!("{}|{}|black", first_char, group.color.as_deref().unwrap_or("#7C5CFC"));
+    if fs::read_to_string(&meta_path).map(|s| s.trim() == expected_meta).unwrap_or(false) == false {
+        return true;
+    }
+    if let Some(parsed) = parse_lnk_binary(&lnk_path.to_string_lossy()) {
+        let expected_arg = format!("--launch-group={}", group.id);
+        let same_target = parsed.target_path.eq_ignore_ascii_case(exe_path);
+        let same_arg = parsed.args.trim() == expected_arg;
+        return !(same_target && same_arg);
+    }
+    true
+}
+
 pub fn sync_group_shortcuts(
     user_data: &str,
     startup_dir: &str,
@@ -652,20 +687,23 @@ pub fn sync_group_shortcuts(
 ) {
     for group in groups {
         if group.run_at_startup.unwrap_or(false) {
-            let _ = create_group_startup_shortcut(
-                user_data,
-                startup_dir,
-                &group.id,
-                &group.name,
-                group.color.as_deref(),
-                exe_path,
-            );
+            let startup_lnk = get_group_startup_shortcut_path(startup_dir, &group.name);
+            if group_shortcut_needs_update(&startup_lnk, user_data, group, exe_path) {
+                let _ = create_group_startup_shortcut(
+                    user_data,
+                    startup_dir,
+                    &group.id,
+                    &group.name,
+                    group.color.as_deref(),
+                    exe_path,
+                );
+            }
         } else {
             remove_group_startup_shortcut(startup_dir, &group.name);
         }
 
         let desktop_lnk = get_group_desktop_shortcut_path(desktop_dir, &group.name);
-        if desktop_lnk.exists() {
+        if desktop_lnk.exists() && group_shortcut_needs_update(&desktop_lnk, user_data, group, exe_path) {
             let _ = create_group_desktop_shortcut(
                 user_data,
                 desktop_dir,

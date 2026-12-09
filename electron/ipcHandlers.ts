@@ -6,6 +6,7 @@ import * as startupManager from './startupManager';
 import * as processManager from './processManager';
 import * as fileManager from './fileManager';
 import * as historyManager from './historyManager';
+import { callRustAsync } from './rustBridge';
 
 /**
  * Register all IPC handlers. Call this once during app initialization.
@@ -166,14 +167,14 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.LAUNCH_ITEM, async (_event, id: string) => {
     try {
-      const items = configManager.getStartupItems();
+      const items = await callRustAsync<StartupItem[]>('getStartupItems');
       const item = items.find((i) => i.id === id);
       if (!item) {
         return { error: `Item not found: ${id}` };
       }
 
       const result = await processManager.launchItem(item);
-      historyManager.recordLaunch(item, result);
+      await historyManager.recordLaunchAsync(item, result);
       return result;
     } catch (err: any) {
       return { error: err.message };
@@ -182,18 +183,27 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.LAUNCH_ALL_ENABLED, async () => {
     try {
-      const items = configManager.getStartupItems();
-      const results = await processManager.launchAllEnabled(items);
+      const [groups, items] = await Promise.all([
+        callRustAsync<StartupGroup[]>('getGroups'),
+        callRustAsync<StartupItem[]>('getStartupItems'),
+      ]);
 
-      // Record each result in history
-      for (const { itemId, result } of results) {
-        const item = items.find((i) => i.id === itemId);
-        if (item) {
-          historyManager.recordLaunch(item, result);
-        }
-      }
+      // Deterministic order: groups order -> enabled apps inside each group -> standalone enabled apps
+      const orderedQueue = await callRustAsync<StartupItem[]>('getAllLaunchQueue', {
+        groups,
+        items,
+      });
 
-      return results;
+      const seqResults = await processManager.launchItemsSequentially(orderedQueue);
+
+      await historyManager.recordLaunchBatchAsync(
+        seqResults.map(({ item, result }) => [item, result])
+      );
+
+      return seqResults.map(({ item, result }) => ({
+        itemId: item.id,
+        result,
+      }));
     } catch (err: any) {
       return { error: err.message };
     }
@@ -519,38 +529,36 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.LAUNCH_GROUP, async (_event, groupId: string) => {
     try {
-      const groups = configManager.getGroups();
+      const [groups, items] = await Promise.all([
+        callRustAsync<StartupGroup[]>('getGroups'),
+        callRustAsync<StartupItem[]>('getStartupItems'),
+      ]);
       const group = groups.find((g) => g.id === groupId);
       if (!group) {
         return { error: `Group not found: ${groupId}` };
       }
-      const items = configManager.getStartupItems();
-      const groupItems = items.filter((item) => {
-        if (!group.itemIds.includes(item.id)) return false;
-        if (group.itemStates && item.id in group.itemStates) {
-          return group.itemStates[item.id];
-        }
-        return item.enabled;
+
+      const groupItems = await callRustAsync<StartupItem[]>('getEnabledGroupItems', {
+        group,
+        items,
       });
       if (groupItems.length === 0) {
         return { error: 'No enabled items in this group' };
       }
-      const results: { name: string; success: boolean; error?: string }[] = [];
-      for (const item of groupItems) {
-        const delay = item.delay || 0;
-        if (delay > 0) {
-          await new Promise((resolve) => setTimeout(resolve, delay * 1000));
-        }
-        try {
-          const res = await processManager.launchItem(item);
-          results.push({ name: item.name, success: res.success, error: res.error });
-          // Log to history
-          historyManager.recordLaunch(item, res);
-        } catch (err: any) {
-          results.push({ name: item.name, success: false, error: err.message });
-        }
-      }
-      return { success: true, results };
+
+      const seqResults = await processManager.launchItemsSequentially(groupItems);
+      await historyManager.recordLaunchBatchAsync(
+        seqResults.map(({ item, result }) => [item, result])
+      );
+
+      return {
+        success: true,
+        results: seqResults.map(({ item, result }) => ({
+          name: item.name,
+          success: result.success,
+          error: result.error,
+        })),
+      };
     } catch (err: any) {
       return { error: err.message };
     }
@@ -558,17 +566,19 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.KILL_GROUP, async (_event, groupId: string) => {
     try {
-      const groups = configManager.getGroups();
+      const [groups, items] = await Promise.all([
+        callRustAsync<StartupGroup[]>('getGroups'),
+        callRustAsync<StartupItem[]>('getStartupItems'),
+      ]);
       const group = groups.find((g) => g.id === groupId);
       if (!group) {
         return { error: `Group not found: ${groupId}` };
       }
-      const items = configManager.getStartupItems();
       const groupItems = items.filter(
         (item) => group.itemIds.includes(item.id) && item.type === 'application'
       );
       for (const item of groupItems) {
-        processManager.killItem(item.path, item.id, item.name);
+        await processManager.killItemAsync(item.path, item.id, item.name);
       }
       return { success: true, count: groupItems.length };
     } catch (err: any) {
@@ -617,12 +627,12 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.KILL_ITEM, async (_event, id: string) => {
     try {
-      const items = configManager.getStartupItems();
+      const items = await callRustAsync<StartupItem[]>('getStartupItems');
       const item = items.find((i) => i.id === id);
       if (!item) {
         return { error: `Item not found: ${id}` };
       }
-      return processManager.killItem(item.path, item.id, item.name);
+      return await processManager.killItemAsync(item.path, item.id, item.name);
     } catch (err: any) {
       return { error: err.message };
     }

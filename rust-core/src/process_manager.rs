@@ -1,14 +1,16 @@
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Instant, SystemTime};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
 use crate::file_manager::resolve_lnk_shortcut;
-use crate::types::LaunchResult;
+use crate::types::{LaunchResult, ResolvedShortcut};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ActionResult {
@@ -19,6 +21,71 @@ pub struct ActionResult {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
+}
+
+struct CachedLnk {
+    modified: Option<SystemTime>,
+    resolved: ResolvedShortcut,
+}
+
+static LNK_CACHE: OnceLock<Mutex<HashMap<String, CachedLnk>>> = OnceLock::new();
+
+fn resolve_lnk_cached(lnk_path: &str) -> Option<ResolvedShortcut> {
+    let modified = fs::metadata(lnk_path).ok().and_then(|m| m.modified().ok());
+    let key = lnk_path.to_lowercase();
+    let cache = LNK_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+
+    if let Ok(guard) = cache.lock() {
+        if let Some(entry) = guard.get(&key) {
+            if entry.modified == modified {
+                return Some(entry.resolved.clone());
+            }
+        }
+    }
+
+    let resolved = resolve_lnk_shortcut(lnk_path)?;
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(
+            key,
+            CachedLnk {
+                modified,
+                resolved: resolved.clone(),
+            },
+        );
+    }
+    Some(resolved)
+}
+
+/// Split Windows command line arguments while properly preserving quoted spans
+/// such as `--profile-directory="Profile 12"` as a single argument `--profile-directory=Profile 12`.
+pub fn split_windows_args(raw: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut has_token = false;
+
+    let chars: Vec<char> = raw.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '"' {
+            has_token = true;
+            in_quotes = !in_quotes;
+        } else if ch.is_whitespace() && !in_quotes {
+            if has_token || !current.is_empty() {
+                args.push(std::mem::take(&mut current));
+                has_token = false;
+            }
+        } else {
+            has_token = true;
+            current.push(ch);
+        }
+        i += 1;
+    }
+    if has_token || !current.is_empty() {
+        args.push(current);
+    }
+    args
 }
 
 struct ResolvedInfo {
@@ -38,7 +105,7 @@ fn resolve_app_info(app_path: &str, user_args: &str) -> ResolvedInfo {
     let mut args = user_args.to_string();
 
     if target_path.to_lowercase().ends_with(".lnk") {
-        if let Some(res) = resolve_lnk_shortcut(&target_path) {
+        if let Some(res) = resolve_lnk_cached(&target_path) {
             if !res.target_path.is_empty() {
                 target_path = res.target_path.replace('/', "\\");
                 if !res.working_dir.is_empty() {
@@ -46,6 +113,8 @@ fn resolve_app_info(app_path: &str, user_args: &str) -> ResolvedInfo {
                 }
                 if args.is_empty() && !res.args.is_empty() {
                     args = res.args;
+                } else if !args.is_empty() && !res.args.is_empty() {
+                    args = format!("{} {}", res.args, args);
                 }
             }
         }
@@ -156,32 +225,51 @@ pub fn launch_application(
 ) -> serde_json::Value {
     let started = Instant::now();
     let info = resolve_app_info(app_path, args);
-    let arg_list: Vec<&str> = info.args.split_whitespace().filter(|s| !s.is_empty()).collect();
+    let arg_list = split_windows_args(&info.args);
 
-    let mut cmd = Command::new(&info.target_path);
-    cmd.args(&arg_list)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    let ext = Path::new(&info.target_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
 
-    if !info.working_dir.is_empty() && Path::new(&info.working_dir).exists() {
-        cmd.current_dir(&info.working_dir);
-    }
+    let spawn_res = if ext == "bat" || ext == "cmd" {
+        let mut cmd = Command::new("cmd.exe");
+        cmd.arg("/c").arg(&info.target_path).args(&arg_list);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if !info.working_dir.is_empty() && Path::new(&info.working_dir).exists() {
+            cmd.current_dir(&info.working_dir);
+        }
+        #[cfg(windows)]
+        cmd.creation_flags(0x00000200 | 0x00000008 | 0x08000000);
+        cmd.spawn()
+    } else {
+        let mut cmd = Command::new(&info.target_path);
+        cmd.args(&arg_list)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if !info.working_dir.is_empty() && Path::new(&info.working_dir).exists() {
+            cmd.current_dir(&info.working_dir);
+        }
+        #[cfg(windows)]
+        {
+            // CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS
+            cmd.creation_flags(0x00000200 | 0x00000008);
+        }
+        cmd.spawn()
+    };
 
-    #[cfg(windows)]
-    {
-        // CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS
-        cmd.creation_flags(0x00000200 | 0x00000008);
-    }
-
-    match cmd.spawn() {
+    match spawn_res {
         Ok(child) => {
             let pid = child.id();
             if start_minimized {
                 let target_clone = info.target_path.clone();
                 let disp_clone = display_name.map(|s| s.to_string());
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                    std::thread::sleep(std::time::Duration::from_millis(1200));
                     let _ = minimize_app_window(&target_clone, Some(pid), disp_clone.as_deref());
                 });
             }
@@ -199,6 +287,43 @@ pub fn launch_application(
                 success: false,
                 error: Some(e.to_string()),
                 duration: Some(elapsed),
+            };
+            serde_json::to_value(res).unwrap_or_default()
+        }
+    }
+}
+
+pub fn launch_folder(folder_path: &str) -> serde_json::Value {
+    let started = Instant::now();
+    let normalized = folder_path.replace('/', "\\");
+    if !Path::new(&normalized).exists() {
+        let res = LaunchResult {
+            success: false,
+            error: Some(format!("Folder does not exist: {}", normalized)),
+            duration: Some(started.elapsed().as_millis() as u64),
+        };
+        return serde_json::to_value(res).unwrap_or_default();
+    }
+
+    let mut cmd = Command::new("explorer.exe");
+    cmd.arg(&normalized)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(0x00000200 | 0x00000008);
+
+    match cmd.spawn() {
+        Ok(child) => serde_json::json!({
+            "success": true,
+            "duration": started.elapsed().as_millis() as u64,
+            "pid": child.id(),
+        }),
+        Err(e) => {
+            let res = LaunchResult {
+                success: false,
+                error: Some(e.to_string()),
+                duration: Some(started.elapsed().as_millis() as u64),
             };
             serde_json::to_value(res).unwrap_or_default()
         }

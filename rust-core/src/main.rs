@@ -198,6 +198,13 @@ fn handle_op(op: &str, params: Value) -> Result<Value, String> {
             let entry = history_manager::record_launch(&user_data, &item, &result);
             serde_json::to_value(entry).map_err(|e| e.to_string())
         }
+        "recordLaunchBatch" => {
+            let records: Vec<(types::StartupItem, types::LaunchResult)> = serde_json::from_value(
+                params.get("records").cloned().ok_or("Missing records")?
+            ).map_err(|e| e.to_string())?;
+            let entries = history_manager::record_launch_batch(&user_data, &records);
+            serde_json::to_value(entries).map_err(|e| e.to_string())
+        }
         "addHistoryEntry" => {
             let entry: types::HistoryEntry = serde_json::from_value(
                 params.get("entry").cloned().ok_or("Missing entry")?
@@ -334,6 +341,21 @@ fn handle_op(op: &str, params: Value) -> Result<Value, String> {
             ).map_err(|e| e.to_string())?;
             let filtered = args::get_enabled_group_items(&group, &items);
             serde_json::to_value(filtered).map_err(|e| e.to_string())
+        }
+        "getAllLaunchQueue" => {
+            let groups: Vec<types::StartupGroup> = serde_json::from_value(
+                params.get("groups").cloned().ok_or("Missing groups")?
+            ).map_err(|e| e.to_string())?;
+            let items: Vec<types::StartupItem> = serde_json::from_value(
+                params.get("items").cloned().ok_or("Missing items")?
+            ).map_err(|e| e.to_string())?;
+            let queue = args::get_all_launch_queue(&groups, &items);
+            serde_json::to_value(queue).map_err(|e| e.to_string())
+        }
+        "launchFolder" => {
+            let folder_path = params.get("folderPath").and_then(|v| v.as_str()).ok_or("Missing folderPath")?;
+            let res = process_manager::launch_folder(folder_path);
+            serde_json::to_value(res).map_err(|e| e.to_string())
         }
         "launchApplication" => {
             let app_path = params.get("appPath").and_then(|v| v.as_str()).ok_or("Missing appPath")?;
@@ -543,6 +565,59 @@ mod tests {
         assert_eq!(&bytes[0..4], &[0x00, 0x00, 0x01, 0x00]);
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_windows_arg_splitting_and_queue_order() {
+        let parsed = process_manager::split_windows_args(
+            " --profile-directory=\"Profile 12\" --app-id=mjoklplbddabcmpepnokjaffbmgbkkgg"
+        );
+        assert_eq!(
+            parsed,
+            vec![
+                "--profile-directory=Profile 12".to_string(),
+                "--app-id=mjoklplbddabcmpepnokjaffbmgbkkgg".to_string()
+            ]
+        );
+
+        let items = vec![
+            types::StartupItem {
+                id: "i1".into(), name: "FirstAddedSecondInGroup".into(), path: "a.exe".into(),
+                item_type: "application".into(), enabled: true, delay: 0, arguments: "".into(),
+                start_minimized: false, auto_close: None, auto_close_delay: None,
+                created_at: "".into(), updated_at: "".into(),
+            },
+            types::StartupItem {
+                id: "i2".into(), name: "SecondAddedFirstInGroup".into(), path: "b.exe".into(),
+                item_type: "application".into(), enabled: true, delay: 0, arguments: "".into(),
+                start_minimized: false, auto_close: None, auto_close_delay: None,
+                created_at: "".into(), updated_at: "".into(),
+            },
+            types::StartupItem {
+                id: "i3".into(), name: "StandaloneEnabled".into(), path: "c.exe".into(),
+                item_type: "application".into(), enabled: true, delay: 0, arguments: "".into(),
+                start_minimized: false, auto_close: None, auto_close_delay: None,
+                created_at: "".into(), updated_at: "".into(),
+            },
+        ];
+        let groups = vec![types::StartupGroup {
+            id: "g1".into(), name: "G1".into(), description: None,
+            item_ids: vec!["i2".into(), "i1".into()],
+            item_states: None, color: None, run_at_startup: None, is_quick: None,
+            created_at: "".into(), updated_at: "".into(),
+        }];
+
+        let grp_queue = args::get_enabled_group_items(&groups[0], &items);
+        assert_eq!(
+            grp_queue.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            vec!["i2", "i1"]
+        );
+
+        let all_queue = args::get_all_launch_queue(&groups, &items);
+        assert_eq!(
+            all_queue.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            vec!["i2", "i1", "i3"]
+        );
     }
 }
 

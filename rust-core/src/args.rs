@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use crate::types::{StartupGroup, StartupItem};
 
 pub fn get_target_group_id(argv: &[String], additional_argv: Option<&[String]>) -> Option<String> {
@@ -39,20 +41,66 @@ pub fn get_target_group_id(argv: &[String], additional_argv: Option<&[String]>) 
     None
 }
 
+/// Returns enabled items for a single group strictly in `group.item_ids` visual order.
 pub fn get_enabled_group_items(group: &StartupGroup, items: &[StartupItem]) -> Vec<StartupItem> {
-    items
+    let item_by_id: HashMap<&str, &StartupItem> = items
         .iter()
-        .filter(|item| {
-            if !group.item_ids.iter().any(|id| id == &item.id) {
-                return false;
+        .map(|item| (item.id.as_str(), item))
+        .collect();
+
+    let mut ordered = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+
+    for id in &group.item_ids {
+        if !seen.insert(id.as_str()) {
+            continue;
+        }
+        if let Some(&item) = item_by_id.get(id.as_str()) {
+            let is_enabled = if let Some(ref states) = group.item_states {
+                states.get(&item.id).copied().unwrap_or(item.enabled)
+            } else {
+                item.enabled
+            };
+            if is_enabled {
+                ordered.push(item.clone());
             }
-            if let Some(ref states) = group.item_states {
-                if let Some(&override_enabled) = states.get(&item.id) {
-                    return override_enabled;
-                }
+        }
+    }
+
+    ordered
+}
+
+/// Returns the deterministic launch queue for "Launch All" / Startup:
+/// 1. Iterates groups in configured order; within each group launches its enabled items in group order (deduped).
+/// 2. Appends any ungrouped items whose `enabled` is true, in configured `items` order.
+pub fn get_all_launch_queue(groups: &[StartupGroup], items: &[StartupItem]) -> Vec<StartupItem> {
+    let mut grouped_ids: HashSet<&str> = HashSet::new();
+    for group in groups {
+        for id in &group.item_ids {
+            grouped_ids.insert(id.as_str());
+        }
+    }
+
+    let mut launched_ids: HashSet<String> = HashSet::new();
+    let mut queue: Vec<StartupItem> = Vec::new();
+
+    // 1. Groups in order -> enabled items inside each group in order
+    for group in groups {
+        for item in get_enabled_group_items(group, items) {
+            if launched_ids.insert(item.id.clone()) {
+                queue.push(item);
             }
-            item.enabled
-        })
-        .cloned()
-        .collect()
+        }
+    }
+
+    // 2. Remaining standalone/ungrouped items in items order
+    for item in items {
+        if !grouped_ids.contains(item.id.as_str()) && item.enabled {
+            if launched_ids.insert(item.id.clone()) {
+                queue.push(item.clone());
+            }
+        }
+    }
+
+    queue
 }

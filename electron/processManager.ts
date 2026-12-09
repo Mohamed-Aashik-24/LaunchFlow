@@ -1,6 +1,5 @@
-import { shell } from 'electron';
 import { StartupItem, LaunchResult } from './types';
-import { callRustSync } from './rustBridge';
+import { callRustAsync, callRustSync } from './rustBridge';
 
 const activeProcessPids = new Map<string, number>();
 
@@ -20,6 +19,20 @@ export function closeApplication(
   return callRustSync('closeApplication', { appPath, pid, displayName });
 }
 
+function recordTrackedPid(
+  item: { id?: string; path: string },
+  res: LaunchResult & { pid?: number; targetPath?: string }
+): LaunchResult {
+  if (res.pid && item.id) activeProcessPids.set(item.id, res.pid);
+  if (res.pid) activeProcessPids.set(item.path, res.pid);
+  if (res.pid && res.targetPath) activeProcessPids.set(res.targetPath, res.pid);
+  return {
+    success: res.success,
+    error: res.error,
+    duration: res.duration,
+  };
+}
+
 export function launchApplication(
   appPath: string,
   args: string = '',
@@ -33,65 +46,83 @@ export function launchApplication(
     startMinimized,
     displayName,
   });
-
-  if (res.pid && itemId) activeProcessPids.set(itemId, res.pid);
-  if (res.pid) activeProcessPids.set(appPath, res.pid);
-  if (res.pid && res.targetPath) activeProcessPids.set(res.targetPath, res.pid);
-
-  return {
-    success: res.success,
-    error: res.error,
-    duration: res.duration,
-  };
+  return recordTrackedPid({ id: itemId, path: appPath }, res);
 }
 
-export async function launchFolder(folderPath: string): Promise<LaunchResult> {
-  const startTime = Date.now();
-  try {
-    const errorMsg = await shell.openPath(folderPath);
-    if (errorMsg) {
-      return { success: false, error: errorMsg, duration: Date.now() - startTime };
-    }
-    return { success: true, duration: Date.now() - startTime };
-  } catch (err: any) {
-    return {
-      success: false,
-      error: err.message || 'Failed to open folder',
-      duration: Date.now() - startTime,
-    };
-  }
-}
-
+/**
+ * Non-blocking launch via persistent Rust daemon (zero Electron UI freeze, zero PowerShell spawn).
+ */
 export async function launchItem(item: StartupItem): Promise<LaunchResult> {
   if (item.type === 'folder') {
-    return await launchFolder(item.path);
+    const res = await callRustAsync<LaunchResult & { pid?: number }>('launchFolder', {
+      folderPath: item.path,
+    });
+    return recordTrackedPid(item, res);
   }
-  return launchApplication(item.path, item.arguments, item.startMinimized, item.name, item.id);
+  const res = await callRustAsync<LaunchResult & { pid?: number; targetPath?: string }>(
+    'launchApplication',
+    {
+      appPath: item.path,
+      args: item.arguments,
+      startMinimized: item.startMinimized,
+      displayName: item.name,
+    }
+  );
+  return recordTrackedPid(item, res);
+}
+
+/**
+ * Execute an ordered list of items strictly one after another asynchronously.
+ * Respects item delays and inserts a small non-blocking yield between consecutive launches
+ * so each app opens cleanly in order without UI freezes.
+ */
+export async function launchItemsSequentially(
+  orderedItems: StartupItem[]
+): Promise<{ item: StartupItem; result: LaunchResult }[]> {
+  const results: { item: StartupItem; result: LaunchResult }[] = [];
+
+  for (let i = 0; i < orderedItems.length; i++) {
+    const item = orderedItems[i];
+    const delaySec = item.delay || 0;
+    if (delaySec > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delaySec * 1000));
+    }
+
+    try {
+      const res = await launchItem(item);
+      results.push({ item, result: res });
+    } catch (err: any) {
+      results.push({
+        item,
+        result: {
+          success: false,
+          error: err?.message || 'Failed to launch item',
+        },
+      });
+    }
+
+    // Small non-blocking yield before next item so Windows initiates apps cleanly one after another
+    if (i < orderedItems.length - 1 && delaySec === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+  }
+
+  return results;
 }
 
 export async function launchAllEnabled(
   items: StartupItem[]
 ): Promise<{ itemId: string; result: LaunchResult }[]> {
   const enabled = items.filter((i) => i.enabled);
-  const results: { itemId: string; result: LaunchResult }[] = [];
-
-  for (const item of enabled) {
-    if (item.delay && item.delay > 0) {
-      await new Promise((resolve) => setTimeout(resolve, item.delay * 1000));
-    }
-    const res = await launchItem(item);
-    results.push({ itemId: item.id, result: res });
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-  }
-
-  return results;
+  const seqResults = await launchItemsSequentially(enabled);
+  return seqResults.map(({ item, result }) => ({ itemId: item.id, result }));
 }
 
 export async function closeAllRunning(items: StartupItem[]): Promise<{ closedCount: number }> {
   const appItems = items.filter((i) => i.type === 'application');
   let count = 0;
   for (const item of appItems) {
-    killItem(item.path, item.id, item.name);
+    await killItemAsync(item.path, item.id, item.name);
     count++;
   }
   return { closedCount: count };
@@ -108,7 +139,11 @@ export async function testOpenAndClose(
   await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
   if (item.type === 'application') {
     const pid = activeProcessPids.get(item.id) || activeProcessPids.get(item.path);
-    const closeRes = closeApplication(item.path, pid, item.name);
+    const closeRes = await callRustAsync<{ success: boolean; error?: string }>('closeApplication', {
+      appPath: item.path,
+      pid,
+      displayName: item.name,
+    });
     if (closeRes.success) {
       return { success: true, message: `Opened and closed "${item.name}" using Alt+F4!` };
     }
@@ -124,6 +159,22 @@ export function killItem(
 ): { success: boolean; error?: string } {
   const pid = (itemId && activeProcessPids.get(itemId)) || activeProcessPids.get(appPath);
   const res = callRustSync<{ success: boolean; error?: string }>('killItem', {
+    appPath,
+    pid,
+    displayName,
+  });
+  if (itemId) activeProcessPids.delete(itemId);
+  activeProcessPids.delete(appPath);
+  return res;
+}
+
+export async function killItemAsync(
+  appPath: string,
+  itemId?: string,
+  displayName?: string
+): Promise<{ success: boolean; error?: string }> {
+  const pid = (itemId && activeProcessPids.get(itemId)) || activeProcessPids.get(appPath);
+  const res = await callRustAsync<{ success: boolean; error?: string }>('killItem', {
     appPath,
     pid,
     displayName,

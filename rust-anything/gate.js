@@ -288,6 +288,39 @@ class RustRpcClient {
     assert.strictEqual(parsedGid, 'grp_1');
     passed += 3;
 
+    // Gate 5: Fast Binary .lnk Resolution, Ordered Group & Launch-All Queue, Batch History
+    const lnkResolved = await client.call('resolveLnkShortcut', { lnkPath: deskRes.path });
+    assert.ok(lnkResolved && lnkResolved.targetPath.toLowerCase().includes('sample_app.exe'));
+    assert.strictEqual(lnkResolved.args, '--launch-group=grp_1');
+    passed++;
+
+    const qItems = [
+      { id: 'a1', name: 'A1', path: sampleExe, type: 'application', enabled: true, delay: 0, arguments: '', startMinimized: false, createdAt: '', updatedAt: '' },
+      { id: 'a2', name: 'A2', path: sampleExe, type: 'application', enabled: true, delay: 0, arguments: '', startMinimized: false, createdAt: '', updatedAt: '' },
+      { id: 'f1', name: 'F1', path: sampleDir, type: 'folder', enabled: true, delay: 0, arguments: '', startMinimized: false, createdAt: '', updatedAt: '' },
+    ];
+    const qGroups = [
+      { id: 'gA', name: 'GA', itemIds: ['a2', 'a1'], itemStates: { a2: true, a1: false }, createdAt: '', updatedAt: '' },
+      { id: 'gB', name: 'GB', itemIds: ['a1'], itemStates: { a1: true }, createdAt: '', updatedAt: '' },
+    ];
+    const grpQueue = await client.call('getEnabledGroupItems', { group: qGroups[0], items: qItems });
+    assert.deepStrictEqual(grpQueue.map((x) => x.id), ['a2']);
+    const allQueue = await client.call('getAllLaunchQueue', { groups: qGroups, items: qItems });
+    assert.deepStrictEqual(allQueue.map((x) => x.id), ['a2', 'a1', 'f1']);
+    passed += 2;
+
+    const batchEntries = await client.call('recordLaunchBatch', {
+      userData: userDataDir,
+      records: [
+        [qItems[0], { success: true, duration: 5 }],
+        [qItems[2], { success: false, error: 'ENOENT: missing' }],
+      ],
+    });
+    assert.strictEqual(batchEntries.length, 2);
+    assert.strictEqual(batchEntries[0].status, 'success');
+    assert.strictEqual(batchEntries[1].status, 'not_found');
+    passed++;
+
     console.log(`RUST-ANYTHING GATE PASSED: ${passed}/${passed} checks (100% parity achieved!)`);
     client.close();
     fs.rmSync(sandboxRoot, { recursive: true, force: true });
